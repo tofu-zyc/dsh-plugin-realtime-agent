@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-realtime-agent",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Unified single-model realtime desktop agent plugin for DeepSeek Harness (Windows x64 early preview): continuous DXGI capture, streaming voice & typed input, prioritized tasks, virtual notebook, CUA/native actions, human-input yielding, and floating overlay.",
   "license": "MIT",
   "repository": {

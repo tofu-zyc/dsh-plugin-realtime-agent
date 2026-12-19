@@ -18,8 +18,8 @@
 ---
 
 > [!WARNING]
-> **Early Preview (`v0.0.1`) & Windows-Only**
-> - This project is an **early work-in-progress preview (`v0.0.1`)**. Features and UX are still evolving rapidly.
+> **Early Preview (`v0.0.2`) & Windows-Only**
+> - This project is an **early work-in-progress preview (`v0.0.2`)**. Features and UX are still evolving rapidly.
 > - **Windows x64 ONLY — macOS and Linux are NOT supported yet.**
 > - This is a **plugin for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness)**, not a standalone agent framework outside DSH.
 
@@ -103,11 +103,11 @@ The plugin directly reuses your DSH model, provider configuration, and session h
      ```
    - **Absolute path to a Release `.tgz` tarball** (from [Releases](https://github.com/tofu-zyc/dsh-plugin-realtime-agent/releases)):
      ```text
-     C:\Downloads\dsh-plugin-realtime-agent-0.0.1.tgz
+     C:\Downloads\dsh-plugin-realtime-agent-0.0.2.tgz
      ```
    - **GitHub repository spec**:
      ```text
-     github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.1
+     github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.2
      ```
      > If prompted that build scripts were blocked, click **Allow these scripts and retry** directly in the dialog.
    - **Absolute path to a locally built checkout** (after running `pnpm install && pnpm run build`):
@@ -128,10 +128,10 @@ The plugin directly reuses your DSH model, provider configuration, and session h
    dsh plugin --profile desktop add dsh-plugin-realtime-agent
 
    # Or install from the downloaded Release .tgz
-   dsh plugin --profile desktop add C:\Downloads\dsh-plugin-realtime-agent-0.0.1.tgz
+   dsh plugin --profile desktop add C:\Downloads\dsh-plugin-realtime-agent-0.0.2.tgz
 
    # Or install directly from GitHub
-   dsh plugin --profile desktop add github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.1
+   dsh plugin --profile desktop add github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.2
    ```
 3. Reopen DSH Desktop to start using the plugin.
 
@@ -152,10 +152,10 @@ Install into your `web` profile using any of the options below:
 dsh plugin --profile web add dsh-plugin-realtime-agent
 
 # Option 2: from GitHub Release .tgz
-dsh plugin --profile web add .\dsh-plugin-realtime-agent-0.0.1.tgz
+dsh plugin --profile web add .\dsh-plugin-realtime-agent-0.0.2.tgz
 
 # Option 3: directly from GitHub
-dsh plugin --profile web add github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.1
+dsh plugin --profile web add github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.2
 
 # Option 4: local build (for development)
 git clone https://github.com/tofu-zyc/dsh-plugin-realtime-agent.git
@@ -212,7 +212,7 @@ voice:
   enabled: true          # Enable or disable voice input
   provider: dsh-speech   # dsh-speech | system-speech | ws-asr
   culture: zh-CN
-  wsUrl: ws://127.0.0.1:8765/asr
+  wsUrl: ws://127.0.0.2:8765/asr
 
 unified:
   heartbeatMs: 5000      # Periodic observation interval (ms)
@@ -236,7 +236,7 @@ pnpm pack            # Create distributable .tgz
 
 ## Roadmap / TODO
 
-`v0.0.1` is an early preview with continuous screen perception, streaming voice & floating input, human-input yielding, double-Esc stop, speculative planning (`PLAN` / `PREPARE` / `AWAIT_*`), and initial native primitives (`OPEN_APP` / `FOCUS_WINDOW`). Key planned optimizations not yet implemented include:
+`v0.0.2` is an early preview with continuous screen perception, streaming voice & floating input, human-input yielding, double-Esc stop, speculative planning (`PLAN` / `PREPARE` / `AWAIT_*`), and initial native primitives (`OPEN_APP` / `FOCUS_WINDOW`). Key planned optimizations not yet implemented include:
 
 ### Shorter Action Paths (Native Primitives & Condition Waits)
 - [ ] **More Direct Native Primitives**: Add `OPEN_FILE` (safely open verified local files directly instead of navigating menus/folders) and restricted `OPEN_URL`
@@ -263,7 +263,7 @@ pnpm pack            # Create distributable .tgz
 
 ---
 
-## Known Limitations (`v0.0.1`)
+## Known Limitations (`v0.0.2`)
 
 - **Windows x64 only**: macOS and Linux are not supported yet.
 - **Early preview**: Visual click accuracy, complex popups, and long multi-step recovery are still under active development.

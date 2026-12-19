@@ -18,8 +18,8 @@
 ---
 
 > [!WARNING]
-> **早期半成品预览（`v0.0.1`）& 仅支持 Windows**
-> - 本项目目前处于 **早期开发阶段（`v0.0.1` 半成品）**，功能与交互体验仍在持续迭代中。
+> **早期半成品预览（`v0.0.2`）& 仅支持 Windows**
+> - 本项目目前处于 **早期开发阶段（`v0.0.2` 半成品）**，功能与交互体验仍在持续迭代中。
 > - **目前仅支持 Windows x64，macOS 和 Linux 均不支持。**
 > - 这是一个运行在 **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness)** 内的**插件**，不是脱离 DSH 独立运行的 Agent。
 
@@ -103,11 +103,11 @@ flowchart LR
      ```
    - **GitHub Release `.tgz` 压缩包绝对路径**（从 [Releases](https://github.com/tofu-zyc/dsh-plugin-realtime-agent/releases) 下载）：
      ```text
-     C:\Downloads\dsh-plugin-realtime-agent-0.0.1.tgz
+     C:\Downloads\dsh-plugin-realtime-agent-0.0.2.tgz
      ```
    - **GitHub 仓库地址**：
      ```text
-     github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.1
+     github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.2
      ```
      > 如果提示构建脚本被拦截，直接点击弹窗中的 **允许这些脚本并重试** 即可。
    - **本地源码构建目录绝对路径**（需先在目录内运行 `pnpm install && pnpm run build`）：
@@ -128,10 +128,10 @@ flowchart LR
    dsh plugin --profile desktop add dsh-plugin-realtime-agent
 
    # 或使用 Release 下载的 .tgz 安装
-   dsh plugin --profile desktop add C:\Downloads\dsh-plugin-realtime-agent-0.0.1.tgz
+   dsh plugin --profile desktop add C:\Downloads\dsh-plugin-realtime-agent-0.0.2.tgz
 
    # 或直接从 GitHub 安装
-   dsh plugin --profile desktop add github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.1
+   dsh plugin --profile desktop add github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.2
    ```
 3. 重新打开 DSH Desktop 即可使用。
 
@@ -152,10 +152,10 @@ dsh plugin --profile desktop remove dsh-plugin-realtime-agent
 dsh plugin --profile web add dsh-plugin-realtime-agent
 
 # 方式 2：通过 GitHub Release 下载的 .tgz 安装
-dsh plugin --profile web add .\dsh-plugin-realtime-agent-0.0.1.tgz
+dsh plugin --profile web add .\dsh-plugin-realtime-agent-0.0.2.tgz
 
 # 方式 3：直接从 GitHub 安装
-dsh plugin --profile web add github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.1
+dsh plugin --profile web add github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.2
 
 # 方式 4：本地克隆构建后安装（适合二次开发）
 git clone https://github.com/tofu-zyc/dsh-plugin-realtime-agent.git
@@ -212,7 +212,7 @@ voice:
   enabled: true          # 是否开启语音输入
   provider: dsh-speech   # dsh-speech | system-speech | ws-asr
   culture: zh-CN
-  wsUrl: ws://127.0.0.1:8765/asr
+  wsUrl: ws://127.0.0.2:8765/asr
 
 unified:
   heartbeatMs: 5000      # 周期观察间隔（ms）
@@ -236,7 +236,7 @@ pnpm pack            # 打包为 .tgz 安装包
 
 ## 未来计划（Roadmap / TODO）
 
-目前处于 `v0.0.1` 早期半成品阶段，已完成实时看屏、流式语音/悬浮输入、人类输入让权、双击 Esc 急停、通用推测规划（`PLAN` / `PREPARE` / `AWAIT_*`）与基础动作原语（`OPEN_APP` / `FOCUS_WINDOW`）。后续还有大量关键优化尚未实现：
+目前处于 `v0.0.2` 早期半成品阶段，已完成实时看屏、流式语音/悬浮输入、人类输入让权、双击 Esc 急停、通用推测规划（`PLAN` / `PREPARE` / `AWAIT_*`）与基础动作原语（`OPEN_APP` / `FOCUS_WINDOW`）。后续还有大量关键优化尚未实现：
 
 ### 缩短常用操作路径（条件等待 & 本地原语）
 - [ ] **更多本地直达原语**：补充 `OPEN_FILE`（安全直接打开已核实的本地文件，避免绕菜单找目录）与受限 `OPEN_URL` 等短路径能力
@@ -263,7 +263,7 @@ pnpm pack            # 打包为 .tgz 安装包
 
 ---
 
-## 已知说明（`v0.0.1`）
+## 已知说明（`v0.0.2`）
 
 - 目前仅支持 **Windows x64**，macOS 和 Linux 均不支持。
 - 处于早期半成品阶段，视觉点击精度、复杂弹窗处理和长任务稳定性仍在持续改进中。
