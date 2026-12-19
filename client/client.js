@@ -305,7 +305,6 @@ window.__ModuleLoader__.load({
             h('span', { className: 'rtm-badge' + (voice.running ? ' rtm-badge-blue' : ' rtm-badge-gray') }, voice.running ? '语音运行中' : '语音未运行'),
             h('span', { className: 'rtm-badge' + (voice.ready ? ' rtm-badge-green' : ' rtm-badge-orange') }, voice.ready ? '识别器就绪' : (voice.running ? '等待就绪' : '未就绪')),
             h('span', { className: 'rtm-badge' + (voice.speaking ? ' rtm-badge-purple' : ' rtm-badge-gray') }, voice.speaking ? '正在说话' : '静默'),
-            h('span', { className: 'rtm-badge rtm-badge-gray' }, '急停 ' + voice.bargeInCount + ' 次'),
             voice.detail ? h('span', { className: 'rtm-badge rtm-badge-gray' }, voice.detail) : null,
             voice.enabled ? null : h('span', { className: 'rtm-badge rtm-badge-orange' }, 'voice.enabled=false')),
           voice.lastError ? h('div', { className: 'rtm-error' }, '语音错误：' + voice.lastError) : null,
@@ -378,86 +377,24 @@ window.__ModuleLoader__.load({
               h('span', { className: 'rtm-badge' + (ev.actor === 'human' ? ' rtm-badge-orange' : ev.actor === 'model' ? ' rtm-badge-blue' : ' rtm-badge-gray') }, ev.actor),
               h('span', null, ev.summary + (ev.outcome ? ' → ' + ev.outcome : '')))
           }))) : null,
-        snap && snap.active && snap.architecture !== 'unified' ? h('div', { className: 'rtm-section' },
-          h('div', { className: 'rtm-sec-title' }, h('span', null, 'Jev 触发条件'), h('span', { className: 'rtm-sec-count' }, jevs.length + ' 个任务')),
-          (function() {
-            const statuses = (snap && snap.jevBatchStatus) || []
-            const degraded = statuses.filter(function(b) { return b.degradedNetwork })
-            if (!degraded.length && !statuses.length) return null
-            return h('div', null,
-              degraded.length > 0 ? h('div', { className: 'rtm-error', style: { color: '#b85c10', borderColor: 'rgba(184,92,16,.45)', background: 'rgba(184,92,16,.13)' } },
-                '网络延迟较高，已自动降频' + (Math.max.apply(null, degraded.map(function(b) { return b.backoffMultiplier || 1 })) > 1 ? '（×' + Math.max.apply(null, degraded.map(function(b) { return b.backoffMultiplier || 1 })) + '）' : '') + '：' + degraded.map(function(b) { return b.streamId }).join('、')) : null,
-              h('div', { className: 'rtm-meta' }, statuses.map(function(b) {
-                const remaining = Math.max(0, Math.round((b.backoffUntilMs || 0) - (snap.elapsedMs || 0)))
-                return h('span', { key: b.streamId },
-                  b.streamId + ' 批处理：' + (b.inFlight ? '判定中' : (b.lastBatchTaskCount || 0) + ' 任务') + ' · ' + (b.lastBatchDurationMs || 0) + 'ms'
-                  + (b.backoffMultiplier > 1 ? ' · 退避×' + b.backoffMultiplier + (remaining > 0 ? '（' + remaining + 'ms）' : '') : '')
-                  + (b.pendingFrameSeq !== undefined ? ' · 待判 seq ' + b.pendingFrameSeq : ''))
-              })))
-          })(),
-          jevs.length === 0 ? h('div', { className: 'rtm-hint' }, '还没有 Jev 任务。规划者可用 realtime_jev_set 创建（每个任务一条判据）。') : null,
-          jevs.map(function(task) {
-            const last = task.lastDecision
-            const expanded = !!expandedJev[task.id]
-            return h('div', { key: task.id, className: 'rtm-jev' + (task.enabled ? '' : ' rtm-jev-off') },
-              h('div', { className: 'rtm-jev-head' },
-                h('input', { type: 'checkbox', checked: !!task.enabled, disabled: !activeSession || !!busy, onChange: function() { onToggleJev(task) }, title: '启用/停用' }),
-                h('span', { className: 'rtm-jev-name' }, task.name),
-                h('span', { className: 'rtm-jev-id' }, task.id),
-                h('span', { className: 'rtm-badge rtm-badge-gray' }, '→ ' + task.streamId),
-                h('span', { className: 'rtm-badge rtm-badge-purple' }, 'deliver: ' + sourceLabel(task.deliver)),
-                task.labels.map(function(label) { return h('span', { key: label, className: 'rtm-badge' + (label.toUpperCase() === 'IGNORE' || label.toUpperCase() === 'WAIT' ? ' rtm-badge-gray' : ' rtm-badge-blue') }, label) }),
-                task.enabled ? null : h('span', { className: 'rtm-badge rtm-badge-red' }, '已停用'),
-                h('span', { style: { flex: 1 } }),
-                h('button', { type: 'button', className: 'rtm-btn rtm-btn-sm', disabled: !activeSession || !!busy, onClick: function() { onRemoveJev(task) } }, '删除')),
-              h('div', { className: 'rtm-jev-criterion' }, task.criterion),
-              h('div', { className: 'rtm-meta' },
-                h('span', null, '触发 ' + task.triggerCount + ' 次'),
-                task.cooldownMs !== undefined ? h('span', null, '冷却 ' + task.cooldownMs + 'ms') : null,
-                task.sampleFps !== undefined ? h('span', null, '采样 ' + task.sampleFps + 'fps') : null,
-                task.maxTriggers !== undefined ? h('span', null, '上限 ' + task.triggerCount + '/' + task.maxTriggers) : null,
-                task.disabledReason ? h('span', null, '已停用：' + task.disabledReason) : null),
-              last ? h('div', { className: 'rtm-jev-last' },
-                '最近判定：',
-                h('span', { className: 'rtm-badge' + (last.label === 'ERROR' ? ' rtm-badge-red' : (last.label === 'IGNORE' || last.label === 'WAIT') ? ' rtm-badge-gray' : ' rtm-badge-green') }, last.label),
-                ' seq ' + last.frameSeq + ' · t=' + last.frameTMs + 'ms · ' + (last.durationMs !== undefined ? last.durationMs + 'ms · ' : '') + last.reason,
-                task.recentDecisions && task.recentDecisions.length > 1
-                  ? h('button', { type: 'button', className: 'rtm-btn rtm-btn-sm', style: { marginLeft: '6px' }, onClick: function() { setExpandedJev(function(prev) { const next = Object.assign({}, prev); next[task.id] = !prev[task.id]; return next }) } }, expanded ? '收起' : '展开最近判定')
-                  : null)
-                : h('div', { className: 'rtm-jev-last' }, '尚无判定结果'),
-              expanded && task.recentDecisions ? h('div', { className: 'rtm-jev-recent' }, task.recentDecisions.slice().reverse().map(function(item, idx) {
-                return h('div', { key: idx }, 'seq ' + item.frameSeq + ' · ' + item.label + ' · ' + item.reason)
-              })) : null)
-          })) : null,
         snap ? h('div', { className: 'rtm-section' },
-          h('div', { className: 'rtm-sec-title' }, h('span', null, snap.architecture === 'unified' ? '当前任务 / 统一模型' : 'Directive / 执行者'), h('span', { className: 'rtm-sec-count' }, 'v' + (snap.directiveVersion || 0))),
+          h('div', { className: 'rtm-sec-title' }, h('span', null, '当前任务'), h('span', { className: 'rtm-sec-count' }, 'v' + (snap.directiveVersion || 0))),
           h('div', { className: 'rtm-dir' },
             snap.directive
               ? [
                 h('div', { key: 'head', className: 'rtm-card-row' },
                   h('span', { className: 'rtm-badge rtm-badge-blue' }, 'v' + snap.directive.version),
-                  h('span', { className: 'rtm-badge rtm-badge-purple' }, (snap.directive.mode || 'watch') === 'loop' ? 'LOOP' : 'WATCH'),
-                  snap.directive.settleMs !== undefined ? h('span', { className: 'rtm-badge rtm-badge-gray' }, 'settle ' + snap.directive.settleMs + 'ms') : null,
-                  snap.directive.maxFrames !== undefined ? h('span', { className: 'rtm-badge rtm-badge-gray' }, '帧数 ' + snap.directive.maxFrames) : null,
                   h('span', { className: 'rtm-badge rtm-badge-gray' }, '→ ' + snap.directive.targetStreamId),
                   h('span', { className: 'rtm-meta' }, new Date(snap.directive.updatedAt || Date.now()).toLocaleTimeString())),
                 h('div', { key: 'text', className: 'rtm-dir-text' }, snap.directive.text),
-                snap.directive.allowedOps && snap.directive.allowedOps.length ? h('div', { key: 'ops', className: 'rtm-meta' }, '允许动作：' + snap.directive.allowedOps.join(', ')) : null,
-                snap.directive.constraints ? h('div', { key: 'c', className: 'rtm-meta' }, '约束：' + snap.directive.constraints) : null,
-                snap.directive.stopWhen ? h('div', { key: 's', className: 'rtm-meta' }, '停止条件：' + snap.directive.stopWhen) : null,
-                snap.directive.ttlMs ? h('div', { key: 'ttl', className: 'rtm-meta' }, '有效期：' + snap.directive.ttlMs + 'ms') : null,
               ]
-              : h('div', { className: 'rtm-meta' }, snap.architecture === 'unified' ? '当前没有活动任务。' : '尚未设置 directive。规划者可用 realtime_directive 下发执行者任务提示词。')),
+              : h('div', { className: 'rtm-meta' }, '当前没有活动任务。')),
           h('div', { className: 'rtm-model-row' },
             h('div', { className: 'rtm-card-row' },
-              h('span', { style: { fontWeight: 600 } }, snap.architecture === 'unified' ? '统一模型' : '执行者模型'),
-              effective ? h('span', { className: 'rtm-badge rtm-badge-blue' }, effective.label) : h('span', { className: 'rtm-badge rtm-badge-gray' }, '未解析'),
-              effective ? h('span', { className: 'rtm-badge rtm-badge-gray' }, modelSourceLabel(effective.source)) : null),
-            renderModelSelect(),
-            modelWarning ? h('div', { className: 'rtm-error' }, modelWarning) : null,
+              h('span', { style: { fontWeight: 600 } }, '当前模型'),
+              effective ? h('span', { className: 'rtm-badge rtm-badge-blue' }, effective.label) : h('span', { className: 'rtm-badge rtm-badge-gray' }, '跟随主会话模型')),
             h('div', { className: 'rtm-meta' },
-              h('span', null, '执行者：' + ((snap.executor && snap.executor.state) || 'idle')),
-              h('span', null, '排队包：' + ((snap.executor && snap.executor.queuedPackets) || 0)),
+              h('span', null, '状态：' + ((snap.executor && snap.executor.state) || 'idle')),
               snap.executor && snap.executor.currentTurn ? h('span', null, '当前回合：' + snap.executor.currentTurn.turnId + ' · ' + snap.executor.currentTurn.model + ' · ' + snap.executor.currentTurn.actionCount + ' 动作') : null))): null,
         snap ? h('div', { className: 'rtm-section' },
           h('div', { className: 'rtm-sec-title' },
@@ -520,181 +457,6 @@ window.__ModuleLoader__.load({
         snap && snap.stats && snap.stats.trajectoryPath ? h('div', { className: 'rtm-meta', style: { overflowWrap: 'anywhere' } }, '轨迹日志：' + snap.stats.trajectoryPath) : null)
     }
 
-    function settingsFormFromView(view) {
-      const models = (view && view.models) || {}
-      const executor = models.executor || {}
-      const jev = models.jev || {}
-      return {
-        executorProvider: executor.provider || '',
-        executorModel: executor.model || '',
-        jevMode: jev.mode || 'systemone',
-        jevProvider: jev.provider || '',
-        jevModel: jev.model || '',
-        jevEndpoint: jev.endpoint || '',
-      }
-    }
-
-    function modelOptionLabel(model) {
-      return model.name === model.id ? model.id : (model.name + '（' + model.id + '）')
-    }
-
-    function renderModelOptions(models, currentModel, emptyLabel) {
-      const options = []
-      if (emptyLabel) options.push(h('option', { key: '__empty__', value: '' }, emptyLabel))
-      models.forEach(function(model) {
-        options.push(h('option', { key: model.id, value: model.id }, modelOptionLabel(model)))
-      })
-      if (currentModel && !models.some(function(model) { return model.id === currentModel })) {
-        options.push(h('option', { key: '__extra__', value: currentModel }, currentModel + '（当前值）'))
-      }
-      return options
-    }
-
-    function RealtimeSettingsSection(props) {
-      const ctx = props.settingsCtx || props.ctx
-      const [view, setView] = useState(null)
-      const [form, setForm] = useState(settingsFormFromView(null))
-      const [busy, setBusy] = useState('')
-      const [error, setError] = useState('')
-      const [notice, setNotice] = useState('')
-
-      function load() {
-        setBusy('load')
-        setError('')
-        rpcCall(ctx, 'describeSettings', {}).then(function(result) {
-          setView(result)
-          setForm(settingsFormFromView(result))
-        }).catch(function(err) {
-          setError(String(err && err.message ? err.message : err))
-        }).finally(function() { setBusy('') })
-      }
-
-      useEffect(function() {
-        load()
-      }, [])
-
-      function setField(name, value) {
-        setForm(function(prev) {
-          const next = Object.assign({}, prev)
-          next[name] = value
-          if (name === 'executorProvider') {
-            const entry = ((view && view.catalog) || []).find(function(p) { return p.id === value })
-            next.executorModel = value === '' ? '' : ((entry && entry.models && entry.models[0] && entry.models[0].id) || '')
-          }
-          if (name === 'jevProvider') {
-            const entry = ((view && view.catalog) || []).find(function(p) { return p.id === value })
-            next.jevModel = (entry && entry.models && entry.models[0] && entry.models[0].id) || ''
-          }
-          if (name === 'jevMode' && value === 'llm' && !next.jevProvider) {
-            const first = ((view && view.catalog) || [])[0]
-            if (first) {
-              next.jevProvider = first.id
-              next.jevModel = (first.models && first.models[0] && first.models[0].id) || ''
-            }
-          }
-          return next
-        })
-        setNotice('')
-      }
-
-      function save() {
-        setBusy('save')
-        setError('')
-        setNotice('')
-        const payload = {
-          executor: { provider: form.executorProvider, model: form.executorProvider === '' ? '' : form.executorModel },
-          jev: { mode: form.jevMode, provider: form.jevProvider, model: form.jevModel, endpoint: form.jevEndpoint },
-        }
-        rpcCall(ctx, 'saveSettings', { models: payload }).then(function(result) {
-          setView(result)
-          setForm(settingsFormFromView(result))
-          setNotice('已保存。新启动的实时会话将使用这些模型。')
-        }).catch(function(err) {
-          setError(String(err && err.message ? err.message : err))
-        }).finally(function() { setBusy('') })
-      }
-
-      const catalog = (view && view.catalog) || []
-      const executorEntry = catalog.find(function(p) { return p.id === form.executorProvider })
-      const executorModels = (executorEntry && executorEntry.models) || []
-      const jevEntry = catalog.find(function(p) { return p.id === form.jevProvider })
-      const jevModels = (jevEntry && jevEntry.models) || []
-      const defaultSelection = view && view.defaultSelection
-      const followLabel = '跟随主会话模型' + (defaultSelection ? '（' + defaultSelection.provider + ' / ' + defaultSelection.model + '）' : '')
-      const jevIsLlm = form.jevMode === 'llm'
-      const jevIsRemote = form.jevMode === 'systemone' || form.jevMode === 'openai-compat'
-      let effectiveSummary = ''
-      if (view && view.models) {
-        const ex = view.models.executor.provider ? (view.models.executor.provider + ' / ' + view.models.executor.model) : '跟随主会话模型'
-        let jv = view.models.jev.mode
-        if (view.models.jev.mode === 'llm') jv = 'llm / ' + view.models.jev.provider + ' / ' + view.models.jev.model
-        else if (view.models.jev.mode !== 'direct') jv = view.models.jev.mode + ' / ' + view.models.jev.model
-        effectiveSummary = '当前生效：执行者 ' + ex + ' · Jev ' + jv
-      }
-
-      return h('div', { className: 'rts-page' },
-        h('div', { className: 'rts-head' },
-          h('div', { className: 'rts-title' }, 'Realtime Agent 模型设置'),
-          h('div', { className: 'rts-hint' }, '提前配置实时执行者与 Jev 看门狗使用的模型；保存后会持久化到当前 profile，并对新启动的实时会话生效。会话运行期间仍可在右侧 Realtime 面板临时切换执行者模型。')),
-        error ? h('div', { className: 'rts-err' }, error) : null,
-        notice ? h('div', { className: 'rts-ok' }, notice) : null,
-        view && view.warning ? h('div', { className: 'rts-warn' }, view.warning) : null,
-        !view && !error ? h('div', { className: 'rts-hint' }, '加载中…') : null,
-        h('section', { className: 'rts-card' },
-          h('div', { className: 'rts-card-title' }, '统一视觉模型（旧版 Executor 共用）'),
-          h('div', { className: 'rts-hint' }, '统一模式中负责规划、观察、等待和动作的唯一模型，必须支持图像输入。选择「跟随主会话模型」表示不单独指定，随主对话模型变化。'),
-          h('label', { className: 'rts-row' },
-            h('span', { className: 'rts-label' }, '供应商'),
-            h('select', { className: 'rtm-select rts-control', value: form.executorProvider, disabled: !!busy, onChange: function(ev) { setField('executorProvider', ev.target.value) } },
-              h('option', { value: '' }, followLabel),
-              catalog.map(function(provider) {
-                return h('option', { key: provider.id, value: provider.id }, (provider.name && provider.name !== provider.id ? provider.name + '（' + provider.id + '）' : provider.id))
-              }),
-              form.executorProvider && !catalog.some(function(p) { return p.id === form.executorProvider })
-                ? h('option', { value: form.executorProvider }, form.executorProvider + '（当前值）')
-                : null)),
-          h('label', { className: 'rts-row' },
-            h('span', { className: 'rts-label' }, '模型'),
-            h('select', { className: 'rtm-select rts-control', value: form.executorModel, disabled: !!busy || form.executorProvider === '', onChange: function(ev) { setField('executorModel', ev.target.value) } },
-              form.executorProvider === '' ? h('option', { value: '' }, followLabel) : null,
-              form.executorProvider === '' ? null : renderModelOptions(executorModels, form.executorModel, null)))),
-        h('section', { className: 'rts-card' },
-          h('div', { className: 'rts-card-title' }, '旧版 Jev 看门狗模型（仅 legacy）'),
-          h('div', { className: 'rts-hint' }, '仅 architecture.mode=legacy 时使用；统一模式不会创建 Jev 请求。「DSH 供应商模型（llm）」复用当前 DSH 图像模型，SystemOne / OpenAI 兼容模式使用独立端点。'),
-          h('label', { className: 'rts-row' },
-            h('span', { className: 'rts-label' }, '判定后端'),
-            h('select', { className: 'rtm-select rts-control', value: form.jevMode, disabled: !!busy, onChange: function(ev) { setField('jevMode', ev.target.value) } },
-              h('option', { value: 'systemone' }, 'SystemOne 端点（systemone）'),
-              h('option', { value: 'llm' }, 'DSH 供应商模型（llm）'),
-              h('option', { value: 'openai-compat' }, 'OpenAI 兼容端点（openai-compat）'),
-              h('option', { value: 'direct' }, '不调模型，直接触发（direct）'))),
-          jevIsLlm ? h('label', { className: 'rts-row' },
-            h('span', { className: 'rts-label' }, '供应商'),
-            h('select', { className: 'rtm-select rts-control', value: form.jevProvider, disabled: !!busy, onChange: function(ev) { setField('jevProvider', ev.target.value) } },
-              catalog.map(function(provider) {
-                return h('option', { key: provider.id, value: provider.id }, (provider.name && provider.name !== provider.id ? provider.name + '（' + provider.id + '）' : provider.id))
-              }),
-              form.jevProvider && !catalog.some(function(p) { return p.id === form.jevProvider })
-                ? h('option', { value: form.jevProvider }, form.jevProvider + '（当前值）')
-                : null)) : null,
-          jevIsLlm ? h('label', { className: 'rts-row' },
-            h('span', { className: 'rts-label' }, '模型'),
-            h('select', { className: 'rtm-select rts-control', value: form.jevModel, disabled: !!busy || form.jevProvider === '', onChange: function(ev) { setField('jevModel', ev.target.value) } },
-              renderModelOptions(jevModels, form.jevModel, form.jevProvider === '' ? '请选择供应商' : null))) : null,
-          jevIsRemote ? h('label', { className: 'rts-row' },
-            h('span', { className: 'rts-label' }, '模型名'),
-            h('input', { className: 'rts-input rts-control', type: 'text', value: form.jevModel, disabled: !!busy, placeholder: 'vision-model', onChange: function(ev) { setField('jevModel', ev.target.value) } })) : null,
-          jevIsRemote ? h('label', { className: 'rts-row' },
-            h('span', { className: 'rts-label' }, '端点'),
-            h('input', { className: 'rts-input rts-control', type: 'text', value: form.jevEndpoint, disabled: !!busy, placeholder: 'http://127.0.0.1:8000/v1/chat/completions', onChange: function(ev) { setField('jevEndpoint', ev.target.value) } })) : null,
-          form.jevMode === 'direct' ? h('div', { className: 'rts-hint' }, 'direct 模式不调用判定模型，每个采样帧都会被当作命中（仅用于调试）。') : null),
-        h('div', { className: 'rts-actions' },
-          h('button', { type: 'button', className: 'rtm-btn rtm-btn-primary', disabled: !!busy || !view, onClick: save }, busy === 'save' ? '保存中…' : '保存模型设置'),
-          h('button', { type: 'button', className: 'rtm-btn', disabled: !!busy || !view, onClick: load }, busy === 'load' ? '读取中…' : '重新读取'),
-          view && view.saved ? h('span', { className: 'rtm-badge rtm-badge-blue' }, '已保存到 profile') : (view ? h('span', { className: 'rtm-badge rtm-badge-gray' }, '当前使用默认配置') : null),
-          effectiveSummary ? h('span', { className: 'rtm-meta' }, effectiveSummary) : null))
-    }
-
     function apply(ctx) {
       const style = document.createElement('style')
       style.dataset.plugin = TAB_ID
@@ -740,19 +502,6 @@ window.__ModuleLoader__.load({
           }, HeaderButton)
         })
       }, 'realtime.panel-header')
-      ctx.effect(function() {
-        return ctx.slots.inject('settings.section', function() {
-          function SettingsView(props) {
-            return h(RealtimeSettingsSection, Object.assign({}, props, { settingsCtx: ctx }))
-          }
-          return ctx.slots.register({
-            name: 'settings.section',
-            id: TAB_ID,
-            order: 24,
-            label: function() { return 'Realtime' },
-          }, SettingsView)
-        })
-      }, 'realtime.settings-section')
     }
 
     return { inject: ['slots', 'connection', 'sidebarRight', 'sidebarRightTabs'], apply: apply }

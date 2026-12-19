@@ -111,49 +111,8 @@
                 thumbWidth: 320
                 thumbQuality: 45
                 thumbIntervalMs: 250
-                jevMaxWidth: 512
-                jevJpegQuality: 50
-                executorJpegQuality: 65
-              bundle:
-                maxFrames: 6
-                windowMs: 1000
-                includeLatestIfOld: true
-              jev:
-                mode: openai-compat
-                endpoint: ""
-                model: ""
-                apiKeyEnv: REALTIME_JEV_API_KEY
-                timeoutMs: 4500
-                disableThinking: true
-                useThumbFrame: true
               trajectory:
                 enabled: true
-              executor:
-                mode: auto
-                fallbackToMain: true
-                maxOutputTokens: 512
-                maxActionsPerTurn: 12
-                maxWaitMs: 250
-                maxWaitTotalPerTurnMs: 500
-                historyTurns: 4
-                historyImages: 0
-              trigger:
-                mergeWindowMs: 100
-                frameWindowMs: 1000
-                maxPacketFrames: 6
-                maxQueuedPackets: 4
-                jevConcurrency: 4
-                maxStreams: 5
-                plannerHeartbeatMs: 0
-              loop:
-                settleMs: 120
-                minSettleMs: 50
-                idlePollMs: 350
-                maxIdlePollMs: 600
-                maxLoopTurns: 80
-                maxWatchLooks: 2
-                noChangeTurns: 4
-                noChangeThreshold: 0.008
           - id: tool-fs
             name: '@deepseek-ai/dsh-tool-fs'
             config:
