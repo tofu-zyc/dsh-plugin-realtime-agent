@@ -91,51 +91,86 @@ flowchart LR
 
 ## 安装方式
 
-本插件是标准的 DSH 插件包，可直接安装到你的 DSH profile（如 `web` 或 `desktop`）。
+### 一、DeepSeek Harness Desktop（桌面端，推荐）
 
-> [!TIP]
-> 如果使用 DSH Desktop，请先打开一次 Desktop 完成初始化并完全退出后，再运行 `dsh plugin --profile desktop ...`。
+#### 方式 1：在 Desktop 界面内直接安装（最简单，无需命令行）
 
-### 方式一：通过 GitHub Release 安装（推荐）
+1. 前往 [Releases](https://github.com/tofu-zyc/dsh-plugin-realtime-agent/releases) 下载 `dsh-plugin-realtime-agent-0.0.1.tgz` 到本机（例如 `C:\Downloads\dsh-plugin-realtime-agent-0.0.1.tgz`）。
+2. 打开 **DeepSeek Harness Desktop**，点击左侧栏的 **插件（Plugins）**。
+3. 点击右上角 **添加插件**，填入以下任意一种来源并点击 **安装**：
+   - **`.tgz` 压缩包绝对路径（推荐，免构建授权）**：
+     ```text
+     C:\Downloads\dsh-plugin-realtime-agent-0.0.1.tgz
+     ```
+   - **GitHub 地址**：
+     ```text
+     github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.1
+     ```
+     > 如果提示构建脚本被拦截，直接点击弹窗中的 **允许这些脚本并重试** 即可。
+   - **本地源码构建目录绝对路径**（需先在目录内运行 `pnpm install && pnpm run build`）：
+     ```text
+     D:\path\to\dsh-plugin-realtime-agent
+     ```
+4. 安装完成后点击 **立即启用**；如果界面提示需要重启，重启一次 DSH Desktop 即可生效。
 
-从 [Releases](https://github.com/tofu-zyc/dsh-plugin-realtime-agent/releases) 下载 `dsh-plugin-realtime-agent-0.0.1.tgz`，然后执行：
+#### 方式 2：通过 Desktop 内置命令行安装
+
+> [!IMPORTANT]
+> 修改 Desktop 插件**必须使用 Desktop 自带的 `dsh` 命令**（可在 Desktop 顶部菜单 **应用 → 管理 dsh 命令** 中添加到系统 `PATH`）；通过 npm 独立安装的 `dsh` 无法修改 Desktop profile。
+
+1. 先打开一次 DSH Desktop 完成初始化，然后**完全退出**应用（确认托盘/进程已退出）。
+2. 打开 PowerShell 执行安装（任选一种）：
+   ```powershell
+   # 推荐：使用 Release 下载的 .tgz 安装
+   dsh plugin --profile desktop add C:\Downloads\dsh-plugin-realtime-agent-0.0.1.tgz
+
+   # 或直接从 GitHub 安装
+   dsh plugin --profile desktop add github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.1
+   ```
+3. 重新打开 DSH Desktop 即可使用。
+
+**Desktop 卸载**：直接在 Desktop 左侧栏 **插件** 页点击卸载；或在完全退出 Desktop 后执行：
 
 ```powershell
-dsh plugin --profile web add .\dsh-plugin-realtime-agent-0.0.1.tgz
+dsh plugin --profile desktop remove dsh-plugin-realtime-agent
 ```
 
-### 方式二：直接从 GitHub 安装
+---
+
+### 二、DeepSeek Harness CLI / Web
+
+将插件安装到 `web` profile（任选一种方式）：
 
 ```powershell
+# 方式 1（推荐）：通过 GitHub Release 下载的 .tgz 安装
+dsh plugin --profile web add .\dsh-plugin-realtime-agent-0.0.1.tgz
+
+# 方式 2：直接从 GitHub 安装
 dsh plugin --profile web add github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.1
+
+# 方式 3：本地克隆构建后安装（适合二次开发）
+git clone https://github.com/tofu-zyc/dsh-plugin-realtime-agent.git
+cd dsh-plugin-realtime-agent
+pnpm install
+pnpm run build
+dsh plugin --profile web add .
 ```
 
 > [!NOTE]
-> pnpm ≥ 10 安装 Git 依赖时默认会拦截构建脚本。如果首次执行提示需要授权，请按终端提示在对应 profile 目录的 `pnpm-workspace.yaml` 中加入：
+> 使用命令行从 GitHub 安装时，pnpm ≥ 10 默认会拦截 `prepare` 构建脚本。若首次执行提示需要授权，请按终端提示在对应 profile 目录的 `pnpm-workspace.yaml` 中加入：
 > ```yaml
 > allowBuilds:
 >   dsh-plugin-realtime-agent: true
 > ```
 > 然后重新执行上面的 `add` 命令。
 
-### 方式三：本地源码构建安装
+**验证、启动与卸载**：
 
 ```powershell
-git clone https://github.com/tofu-zyc/dsh-plugin-realtime-agent.git
-cd dsh-plugin-realtime-agent
-pnpm install
-pnpm run build
-
-dsh plugin --profile web add .
-```
-
-### 验证与卸载
-
-```powershell
-# 查看插件是否已加载到配置中
+# 确认插件已加入配置层
 dsh --profile web --dump-config
 
-# 启动 DSH
+# 启动 DSH Web
 dsh --profile web
 
 # 卸载插件

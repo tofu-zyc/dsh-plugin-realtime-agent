@@ -91,51 +91,86 @@ The plugin directly reuses your DSH model, provider configuration, and session h
 
 ## Installation
 
-Install into your DSH profile (e.g., `web` or `desktop`):
+### 1. DeepSeek Harness Desktop (Recommended)
 
-> [!TIP]
-> For DSH Desktop (`--profile desktop`), launch DSH Desktop once to initialize its profile and quit it completely before running `dsh plugin`.
+#### Option A: Install Inside Desktop UI (Easiest, no terminal needed)
 
-### Option 1: From GitHub Release `.tgz` (Recommended)
+1. Download `dsh-plugin-realtime-agent-0.0.1.tgz` from [Releases](https://github.com/tofu-zyc/dsh-plugin-realtime-agent/releases) (e.g., to `C:\Downloads\dsh-plugin-realtime-agent-0.0.1.tgz`).
+2. Open **DeepSeek Harness Desktop** and click **Plugins** in the left sidebar.
+3. Click **Add Plugin** in the top-right corner, enter any of the following, and click **Install**:
+   - **Absolute path to the `.tgz` tarball (Recommended, no build-script approval needed)**:
+     ```text
+     C:\Downloads\dsh-plugin-realtime-agent-0.0.1.tgz
+     ```
+   - **GitHub repository spec**:
+     ```text
+     github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.1
+     ```
+     > If prompted that build scripts were blocked, click **Allow these scripts and retry** directly in the dialog.
+   - **Absolute path to a locally built checkout** (after running `pnpm install && pnpm run build`):
+     ```text
+     D:\path\to\dsh-plugin-realtime-agent
+     ```
+4. Click **Enable Now** once installed (restart DSH Desktop if prompted).
 
-Download `dsh-plugin-realtime-agent-0.0.1.tgz` from [Releases](https://github.com/tofu-zyc/dsh-plugin-realtime-agent/releases), then run:
+#### Option B: Install via Desktop's Bundled CLI
+
+> [!IMPORTANT]
+> Managing Desktop plugins requires **Desktop's own bundled `dsh` command** (enable it from the Desktop menu: **App → Manage dsh command**). A separate npm-installed `dsh` CLI cannot modify the `desktop` profile.
+
+1. Launch DSH Desktop once to initialize its profile, then **fully quit** the application.
+2. Run in PowerShell:
+   ```powershell
+   # Recommended: install from the downloaded Release .tgz
+   dsh plugin --profile desktop add C:\Downloads\dsh-plugin-realtime-agent-0.0.1.tgz
+
+   # Or install directly from GitHub
+   dsh plugin --profile desktop add github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.1
+   ```
+3. Reopen DSH Desktop to start using the plugin.
+
+**Uninstall on Desktop**: Uninstall from the **Plugins** page inside Desktop, or fully quit Desktop and run:
 
 ```powershell
-dsh plugin --profile web add .\dsh-plugin-realtime-agent-0.0.1.tgz
+dsh plugin --profile desktop remove dsh-plugin-realtime-agent
 ```
 
-### Option 2: Directly from GitHub
+---
+
+### 2. DeepSeek Harness CLI / Web
+
+Install into your `web` profile using any of the options below:
 
 ```powershell
+# Option 1 (Recommended): from GitHub Release .tgz
+dsh plugin --profile web add .\dsh-plugin-realtime-agent-0.0.1.tgz
+
+# Option 2: directly from GitHub
 dsh plugin --profile web add github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.1
+
+# Option 3: local build (for development)
+git clone https://github.com/tofu-zyc/dsh-plugin-realtime-agent.git
+cd dsh-plugin-realtime-agent
+pnpm install
+pnpm run build
+dsh plugin --profile web add .
 ```
 
 > [!NOTE]
-> pnpm ≥ 10 blocks git dependency build scripts until approved. If prompted, add:
+> When installing from GitHub via CLI, pnpm ≥ 10 blocks git dependency `prepare` scripts until approved. If prompted, add:
 > ```yaml
 > allowBuilds:
 >   dsh-plugin-realtime-agent: true
 > ```
 > to your profile's `pnpm-workspace.yaml` and re-run `add`.
 
-### Option 3: Local Build
-
-```powershell
-git clone https://github.com/tofu-zyc/dsh-plugin-realtime-agent.git
-cd dsh-plugin-realtime-agent
-pnpm install
-pnpm run build
-
-dsh plugin --profile web add .
-```
-
-### Verify & Uninstall
+**Verify, Launch & Uninstall**:
 
 ```powershell
 # Confirm the plugin is composed into your profile
 dsh --profile web --dump-config
 
-# Launch DSH
+# Launch DSH Web
 dsh --profile web
 
 # Uninstall
