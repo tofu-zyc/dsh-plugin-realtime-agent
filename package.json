@@ -1,0 +1,111 @@
+{
+  "name": "dsh-plugin-realtime-agent",
+  "version": "0.0.1",
+  "description": "Unified single-model realtime desktop agent plugin for DeepSeek Harness (Windows x64 early preview): continuous DXGI capture, streaming voice & typed input, prioritized tasks, virtual notebook, CUA/native actions, human-input yielding, and floating overlay.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tofu-zyc/dsh-plugin-realtime-agent.git"
+  },
+  "homepage": "https://github.com/tofu-zyc/dsh-plugin-realtime-agent#readme",
+  "bugs": {
+    "url": "https://github.com/tofu-zyc/dsh-plugin-realtime-agent/issues"
+  },
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0",
+    "dsh": ">=0.3.0-rc.1 <0.4.0-0"
+  },
+  "main": "dist/index.js",
+  "exports": {
+    ".": "./dist/index.js",
+    "./agent": "./dist/agent.js",
+    "./client": "./client/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "files": [
+    "dist",
+    "client",
+    "bin",
+    "locale",
+    "cordis.patch.yml",
+    "README.md",
+    "README.zh.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "prepare": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build:native": "powershell -ExecutionPolicy Bypass -File scripts/build-native.ps1"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": ">=4.0.0",
+    "@deepseek-ai/dsh-tools": ">=0.3.0-rc.1 <0.4.0-0",
+    "@deepseek-ai/schemastery": ">=3.18.2",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.3.0-rc.1 <0.4.0-0"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/cordis": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tools": {
+      "optional": true
+    },
+    "@deepseek-ai/schemastery": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-typert-protocol": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "^4.2.1",
+    "@deepseek-ai/dsh-agent": "^0.3.0-rc.4",
+    "@deepseek-ai/dsh-attachment": "^0.3.0-rc.4",
+    "@deepseek-ai/dsh-brand": "^0.3.0-rc.4",
+    "@deepseek-ai/dsh-llm": "^0.3.0-rc.4",
+    "@deepseek-ai/dsh-session": "^0.3.0-rc.4",
+    "@deepseek-ai/dsh-system-prompt": "^0.3.0-rc.4",
+    "@deepseek-ai/dsh-tools": "^0.3.0-rc.4",
+    "@deepseek-ai/dsh-typert-protocol": "^0.3.0-rc.4",
+    "@deepseek-ai/dsh-util-values": "^0.3.0-rc.4",
+    "@deepseek-ai/schemastery": "^3.20.1",
+    "@types/node": "^22.20.1",
+    "tsdown": "^0.22.2",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "umbrella": false,
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-api-remotes"
+      ]
+    }
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "realtime-agent",
+    "desktop-agent",
+    "computer-use",
+    "cua",
+    "multimodal"
+  ]
+}

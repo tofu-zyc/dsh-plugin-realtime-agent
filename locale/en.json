@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Realtime Desktop Agent",
+    "description": "Unified single-model realtime desktop agent preset with continuous DXGI capture, streaming voice and typed input, prioritized task queue, virtual notebook, CUA/native GUI actions, human-input yielding, and floating status overlay."
+  }
+}

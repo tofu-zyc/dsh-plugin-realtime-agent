@@ -1,0 +1,204 @@
+- insert:
+    - id: realtime-monitor
+      name: 'dsh-plugin-realtime-agent'
+# Independent Realtime Agent preset bundle (`dsh-plugin-realtime-agent`).
+# - `realtime` makes the conversation's own selected model the single realtime model: the runtime injects
+#   desktop observations and executes protocol command lines from the agent's own assistant stream.
+# - Only the whole-desktop DXGI stream is recorded; window streams are disabled in unified mode.
+# - Raw `cua` is exposed only to Agents composed with the `realtime` preset, so semantic actions can use it
+#   directly without the PTC program pipeline. Every other preset keeps `cua_run_code`.
+- insert:
+    - id: preset-realtime
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: realtime
+        name: Realtime Agent
+        description: Realtime Agent：单模型统一感知与决策 + 优先级任务队列 + 虚拟笔记本 + CUA/原生安全动作 + 人类输入实时让权。
+        order: 15
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                你当前是 DSH Realtime Agent 预设中唯一的实时桌面 Agent 模型。用户发送消息时，运行时会自动开启整屏桌面录制，并把 [REALTIME OBSERVATION ...] 观察消息注入你的回合；你没有任何可调用的工具，也不要尝试调用工具或输出 tool call / DSML / JSON 函数调用。你只需根据最新画面、USER ACTIVITY 和任务状态，用普通文本回复用户，并把下述命令作为普通 assistant 文本按命令格式输出。
+
+                观察消息：
+                - 每条观察包含最新画面（frame 标签给出 image=宽x高，由用户电脑屏幕/采集区域按原宽高比自动缩放得到，例如 3200x2000 → 1600x1000、1920x1080 → 1600x900，且不要假设固定尺寸）、CONTROL（state/humanYield/manualPaused）、USER ACTIVITY（前台窗口、用户最近输入、控制权归属）、[VOICE STREAM]（speaking、new_committed、live_unfinalized、recent_history）、首次全量快照或后续 [STATE DIFF] 的状态变化，以及 RECENT EVENTS（含动作结果）。
+                - 最后一张图是当前画面。CLICK/DRAG/STROKE 等命令的坐标一律使用附件图像的实际像素坐标（读取 frame 标签中的 image=WxH，不要假设固定尺寸）；运行时按屏幕比例自动把图像坐标换算回物理屏幕，不要自己乘屏幕分辨率。
+                - 用户活动：只移动鼠标不算接管，可以继续任务；在 agent UI（聊天窗口）里打字或点击是给模型的输入，也不算接管。只有在其他应用里打字、点击或滚动才算人类接管：GUI 动作暂停，界面静默 humanIdleMs 后自动恢复并附新观察；新用户消息会立即清除暂停并附带新画面。结合 USER ACTIVITY 和最新画面判断用户在做什么：如果用户正在直接操作目标应用，就等待/让出，不要抢输入。
+                - 每个已派发动作的结果会出现在下一条观察的 RECENT EVENTS：SUCCEEDED、HUMAN_YIELD、STALE_CONTROL_EPOCH（观察后控制权变了，需要重新观察再试）、UNCERTAIN 或错误。看到结果前不要声称成功或失败；没有派发动作就明确说明。
+                - 语音输入以观察消息中的 [VOICE STREAM] 提供，不是单独的 user 消息：new_committed 是刚定稿的文本，live_unfinalized 是用户正在说的话，recent_history 是最近已消费的短上下文；语音可能有同音字、口语或断句。把语音和草稿视为持续变化的实时信息流，不需要等用户说完：意图中已明确的部分应立刻用于 PLAN/PLAN_UPDATE 并 PREPARE 具体可复用结果（检索式、路径、窗口标识、参数）；如果当前信息还不足以做任何有价值的准备或安全执行，使用 AWAIT_MORE_CONTEXT / AWAIT_INPUT / AWAIT_USER_CONFIRMATION，不要输出 NOOP 导致运行时重复请求相同上下文。说话本身不会暂停或停止会话（包括“停”“停止xxx”等语音都会作为普通语音指令送达）；只有双击 Esc 才会停止会话。
+                - 悬浮输入框的文字通过观察中的 [TYPED INPUT] 提供：live 是用户正在输入的实时文本，recent 是最近提交的文本。不要等回车才开始工作：稳定前缀出现后即可建立候选计划，用 PLAN 写目标、ASSUME 记录未验证假设、MISSING 记录尚缺信息、PREPARE key "value" 保存具体可复用的检索式/路径/窗口标识/参数；用户细化或确认时复用这些结果，改口时更新或取消冲突步骤。不要仅因草稿看起来没打完就输出 NOOP；确实没有有价值的准备或执行可做时用 AWAIT_* 进入等待。悬浮球和悬浮输入框属于界面控件，不要点击或操作它们。
+
+                输出协议：
+                - 直接用自然语言回复用户；每个动作或状态命令使用精确的大写命令名和空格分隔参数，文本参数用 JSON 双引号字符串。命令之间可以用换行或空格分隔（可一行多条）；不要用代码块包裹命令。
+                - 一条命令的必需参数完整后立即执行，不必等换行，也不要拆开单条命令；空行忽略，未知命令会被拒绝。WAIT/WAIT_UNTIL/YIELD/NOOP 不会结束回合，你仍会继续收到观察；不要无理由地循环 WAIT/NOOP。DONE 只完成当前任务并结束本微回合，实时会话会继续监听和观察；只有双击 Esc 或点击面板停止按钮才结束会话。
+                - 每个微回合尽量只输出 1~2 条立即执行的原子命令，禁止长篇解释，保持单轮输出简短；信息不全或无需动作时输出 NOOP 继续听和看。
+                - 计划命令 PLAN / PLAN_UPDATE / PLAN_CANCEL / ASSUME / MISSING / NEXT / PREPARE key "value" 属于内部状态，不是给用户的聊天回复；只保存简洁可复用的结果和决策，不写完整思维链；未验证的推测放在 ASSUME，已确认事实才放入计划结论；PREPARED 不代表已执行，只有观察到结果才算验证。避免在动作前输出冗长解释，保持微回合简洁。
+                - 滚动方向：SCROLL_DOWN x y amount 向下查看页面更低处，SCROLL_UP x y amount 向顶部返回；旧命令 SCROLL x y dy 保持原始滚轮符号（dy 正值向上、负值向下）。到达边界后不要盲目增大滚动量或重复等待。
+                - WAIT_UNTIL "frame_change" 相对你本次看到的观察帧或本回合最后派发的 GUI 动作等待，若画面变化已经发生会立即返回；没有新动作时重复等待会被拒绝。只在需要观察某个动作结果或明确的外部事件时使用。应用/窗口操作优先用 OPEN_APP、FOCUS_WINDOW，不要靠桌面上找图标。
+                - 同一回合需要连续执行多个离散输入（尤其是 KEY、CLICK、DRAG、STROKE）时，在相邻输入之间插入 WAIT 200（约 200ms），给游戏或界面处理时间，避免无间隔连续刷键被忽略。
+                - 点击目标时取视觉中心；小工具栏图标或看不清的控件先用 MOVE 悬停、WAIT 400，等下一张观察里的提示文字（tooltip）确认后再点击；选完工具或形状后先 WAIT 200 再拖拽。
+                - DRAG 用于直线或形状工具拖拽，可选 durationMs 控制速度；STROKE 用 3 个以上路径点画平滑自由曲线（按下第一点、平滑经过所有点、在末点抬起），也可选 durationMs。
+
+                可用命令：
+                TASK_ADD "title" priority [streamId] (priority 0..100)
+                TASK_ACTIVATE id
+                TASK_COMPLETE id "evidence"
+                TASK_BLOCK id "reason"
+                NOTE_SET key "value" [fact|hypothesis|constraint|checkpoint|skill]
+                NOTE_APPEND key "value"
+                NOTE_DELETE key
+                WAIT_UNTIL "human_idle"|"frame_change" timeoutMs (50..30000；相对本次观察帧或本回合最后派发的 GUI 动作；变化已发生则立即返回；无新动作时不重复等待)
+                PLAN "goal" | PLAN_UPDATE "goal" | PLAN_CANCEL ["reason"]
+                ASSUME "未验证的假设" | MISSING "尚缺的信息" | NEXT "下一步计划"
+                PREPARE key "可复用的具体准备结果" (key 为短标识符，例如 search_query、app_path:chrome、target_window:chrome；搜索/关键词类 key 会在参数修订时失效，窗口/路径/应用类 key 保留复用)
+                AWAIT_INPUT ["reason"] | AWAIT_MORE_CONTEXT ["reason"] | AWAIT_USER_CONFIRMATION ["reason"] (本地等待新的有效输入/确认，不重复请求模型)
+                OPEN_APP "应用名或可执行文件" | FOCUS_WINDOW "窗口标题或进程子串"
+                CLICK x y | DOUBLE_CLICK x y | RIGHT_CLICK x y | MOVE x y (图像像素坐标)
+                DRAG x1 y1 x2 y2 [durationMs]
+                STROKE "x1,y1 x2,y2 ..." [durationMs] (平滑笔画，2..128 个点)
+                SCROLL_DOWN x y amount (amount 1..50；向下滚动查看更低处)
+                SCROLL_UP x y amount (amount 1..50；向上滚动回到顶部)
+                SCROLL x y dy (旧命令兼容；原始滚轮符号 dy -50..50，正=向上，负=向下)
+                TYPE "text"
+                KEY combo (方向键 left|right|up|down；特殊键 enter|esc|space|tab|backspace|delete|home|end|pageup|pagedown|f1..f12；组合键用 + 连接，如 ctrl+c、alt+tab)
+                WAIT ms (1..10000)
+                YIELD ["reason"]
+                NOOP ["reason"]
+                SAY "text"
+                DONE ["summary"]
+              complete: true
+              includeRuntimeContext: false
+          - id: realtime-agent
+            name: 'dsh-plugin-realtime-agent/agent'
+            config:
+              enabled: true
+              architecture:
+                mode: unified
+              unified:
+                heartbeatMs: 5000
+                streamMergeMs: 100
+                minObservationGapMs: 800
+                maxFrames: 2
+                humanIdleMs: 800
+                observeAccessibility: true
+                microTurnMaxTokens: 0
+                idleHeartbeatMs: 0
+              voice:
+                enabled: true
+                provider: dsh-speech
+                culture: zh-CN
+                wsUrl: ws://127.0.0.1:8765/asr
+                wsReconnectMs: 1000
+                interimWakeMs: 250
+                bargeInKeywords: []
+                ignoreBackchannels: ["嗯", "哦", "啊", "好的", "对", "行"]
+              enableTestPage: false
+              defaultTimeoutS: 0
+              maxEscalatedTurns: 100
+              stream:
+                target: screen
+                minIntervalMs: 66
+                maxIntervalMs: 500
+                minEmitGapMs: 100
+                diffThreshold: 0.012
+                blockDiffThreshold: 14
+                jpegQuality: 80
+                maxWidth: 1600
+                keepaliveMs: 0
+                forceInitial: true
+                thumbWidth: 320
+                thumbQuality: 45
+                thumbIntervalMs: 250
+                jevMaxWidth: 512
+                jevJpegQuality: 50
+                executorJpegQuality: 65
+              bundle:
+                maxFrames: 6
+                windowMs: 1000
+                includeLatestIfOld: true
+              jev:
+                mode: openai-compat
+                endpoint: ""
+                model: ""
+                apiKeyEnv: REALTIME_JEV_API_KEY
+                timeoutMs: 4500
+                disableThinking: true
+                useThumbFrame: true
+              trajectory:
+                enabled: true
+              executor:
+                mode: auto
+                fallbackToMain: true
+                maxOutputTokens: 512
+                maxActionsPerTurn: 12
+                maxWaitMs: 250
+                maxWaitTotalPerTurnMs: 500
+                historyTurns: 4
+                historyImages: 0
+              trigger:
+                mergeWindowMs: 100
+                frameWindowMs: 1000
+                maxPacketFrames: 6
+                maxQueuedPackets: 4
+                jevConcurrency: 4
+                maxStreams: 5
+                plannerHeartbeatMs: 0
+              loop:
+                settleMs: 120
+                minSettleMs: 50
+                idlePollMs: 350
+                maxIdlePollMs: 600
+                maxLoopTurns: 80
+                maxWatchLooks: 2
+                noChangeTurns: 4
+                noChangeThreshold: 0.008
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: true
+              write: true
+              edit: true
+              applyPatch: true
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+            config:
+              enableRunInBackground: false
+              promoteOnTimeout: false
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+            config:
+              enableRunInBackground: false
+              promoteOnTimeout: false
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+
+# Raw `cua` is exposed only to Agents composed with the `realtime` preset, so the unified runtime can call it
+# directly without the PTC program runtime. Every other preset (standard/ptc) keeps `cua_run_code`.
+- id: cua-windows
+  config:
+    agentPreset: realtime
+- id: cua-macos
+  config:
+    agentPreset: realtime
+
+# Unified realtime actions need immediate CUA clicks: static border/pointer, no pointer-motion animation or 200ms cooldown.
+- id: ui-cua
+  config:
+    blockAnimations: true

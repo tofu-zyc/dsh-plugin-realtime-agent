@@ -1,0 +1,13 @@
+node_modules/
+dist/
+*.tgz
+*.obj
+*.pdb
+*.bak*
+*.log
+.DS_Store
+Thumbs.db
+native/*.exe
+native/*.obj
+native/*.pdb
+logs/
