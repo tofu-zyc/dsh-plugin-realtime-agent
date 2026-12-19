@@ -6,7 +6,7 @@
 
 *Continuous Screen Awareness · Live Voice & Input · Direct Desktop Control · Human-First Yielding*
 
-[![Version](https://img.shields.io/badge/version-0.0.1--preview-orange?style=flat-square)](https://github.com/tofu-zyc/dsh-plugin-realtime-agent/releases)
+[![npm](https://img.shields.io/npm/v/dsh-plugin-realtime-agent?style=flat-square&color=CB3837)](https://www.npmjs.com/package/dsh-plugin-realtime-agent)
 [![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-%3E%3D0.3.0--rc.1-4D6BFE?style=flat-square)](https://github.com/deepseek-ai/deepseek-harness)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64%20only-0078D6?style=flat-square&logo=windows)](#platform-support)
 [![License](https://img.shields.io/badge/license-MIT-22C55E?style=flat-square)](./LICENSE)
@@ -95,10 +95,13 @@ The plugin directly reuses your DSH model, provider configuration, and session h
 
 #### Option A: Install Inside Desktop UI (Easiest, no terminal needed)
 
-1. Download `dsh-plugin-realtime-agent-0.0.1.tgz` from [Releases](https://github.com/tofu-zyc/dsh-plugin-realtime-agent/releases) (e.g., to `C:\Downloads\dsh-plugin-realtime-agent-0.0.1.tgz`).
-2. Open **DeepSeek Harness Desktop** and click **Plugins** in the left sidebar.
-3. Click **Add Plugin** in the top-right corner, enter any of the following, and click **Install**:
-   - **Absolute path to the `.tgz` tarball (Recommended, no build-script approval needed)**:
+1. Open **DeepSeek Harness Desktop** and click **Plugins** in the left sidebar.
+2. Click **Add Plugin** in the top-right corner, enter any of the following, and click **Install**:
+   - **npm package name (Recommended — no build-script approval, supports in-app updates)**:
+     ```text
+     dsh-plugin-realtime-agent
+     ```
+   - **Absolute path to a Release `.tgz` tarball** (from [Releases](https://github.com/tofu-zyc/dsh-plugin-realtime-agent/releases)):
      ```text
      C:\Downloads\dsh-plugin-realtime-agent-0.0.1.tgz
      ```
@@ -111,7 +114,7 @@ The plugin directly reuses your DSH model, provider configuration, and session h
      ```text
      D:\path\to\dsh-plugin-realtime-agent
      ```
-4. Click **Enable Now** once installed (restart DSH Desktop if prompted).
+3. Click **Enable Now** once installed (restart DSH Desktop if prompted).
 
 #### Option B: Install via Desktop's Bundled CLI
 
@@ -121,7 +124,10 @@ The plugin directly reuses your DSH model, provider configuration, and session h
 1. Launch DSH Desktop once to initialize its profile, then **fully quit** the application.
 2. Run in PowerShell:
    ```powershell
-   # Recommended: install from the downloaded Release .tgz
+   # Recommended: install directly from npm
+   dsh plugin --profile desktop add dsh-plugin-realtime-agent
+
+   # Or install from the downloaded Release .tgz
    dsh plugin --profile desktop add C:\Downloads\dsh-plugin-realtime-agent-0.0.1.tgz
 
    # Or install directly from GitHub
@@ -142,13 +148,16 @@ dsh plugin --profile desktop remove dsh-plugin-realtime-agent
 Install into your `web` profile using any of the options below:
 
 ```powershell
-# Option 1 (Recommended): from GitHub Release .tgz
+# Option 1 (Recommended): directly from npm
+dsh plugin --profile web add dsh-plugin-realtime-agent
+
+# Option 2: from GitHub Release .tgz
 dsh plugin --profile web add .\dsh-plugin-realtime-agent-0.0.1.tgz
 
-# Option 2: directly from GitHub
+# Option 3: directly from GitHub
 dsh plugin --profile web add github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.1
 
-# Option 3: local build (for development)
+# Option 4: local build (for development)
 git clone https://github.com/tofu-zyc/dsh-plugin-realtime-agent.git
 cd dsh-plugin-realtime-agent
 pnpm install

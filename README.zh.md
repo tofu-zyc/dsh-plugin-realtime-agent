@@ -6,7 +6,7 @@
 
 *持续看屏 · 实时语音与输入 · 直接操作桌面 · 随时人工接管*
 
-[![Version](https://img.shields.io/badge/version-0.0.1--preview-orange?style=flat-square)](https://github.com/tofu-zyc/dsh-plugin-realtime-agent/releases)
+[![npm](https://img.shields.io/npm/v/dsh-plugin-realtime-agent?style=flat-square&color=CB3837)](https://www.npmjs.com/package/dsh-plugin-realtime-agent)
 [![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-%3E%3D0.3.0--rc.1-4D6BFE?style=flat-square)](https://github.com/deepseek-ai/deepseek-harness)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64%20only-0078D6?style=flat-square&logo=windows)](#平台支持)
 [![License](https://img.shields.io/badge/license-MIT-22C55E?style=flat-square)](./LICENSE)
@@ -95,14 +95,17 @@ flowchart LR
 
 #### 方式 1：在 Desktop 界面内直接安装（最简单，无需命令行）
 
-1. 前往 [Releases](https://github.com/tofu-zyc/dsh-plugin-realtime-agent/releases) 下载 `dsh-plugin-realtime-agent-0.0.1.tgz` 到本机（例如 `C:\Downloads\dsh-plugin-realtime-agent-0.0.1.tgz`）。
-2. 打开 **DeepSeek Harness Desktop**，点击左侧栏的 **插件（Plugins）**。
-3. 点击右上角 **添加插件**，填入以下任意一种来源并点击 **安装**：
-   - **`.tgz` 压缩包绝对路径（推荐，免构建授权）**：
+1. 打开 **DeepSeek Harness Desktop**，点击左侧栏的 **插件（Plugins）**。
+2. 点击右上角 **添加插件**，填入以下任意一种来源并点击 **安装**：
+   - **npm 包名（最推荐，免构建授权、支持插件页自动检测更新）**：
+     ```text
+     dsh-plugin-realtime-agent
+     ```
+   - **GitHub Release `.tgz` 压缩包绝对路径**（从 [Releases](https://github.com/tofu-zyc/dsh-plugin-realtime-agent/releases) 下载）：
      ```text
      C:\Downloads\dsh-plugin-realtime-agent-0.0.1.tgz
      ```
-   - **GitHub 地址**：
+   - **GitHub 仓库地址**：
      ```text
      github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.1
      ```
@@ -111,7 +114,7 @@ flowchart LR
      ```text
      D:\path\to\dsh-plugin-realtime-agent
      ```
-4. 安装完成后点击 **立即启用**；如果界面提示需要重启，重启一次 DSH Desktop 即可生效。
+3. 安装完成后点击 **立即启用**；如果界面提示需要重启，重启一次 DSH Desktop 即可生效。
 
 #### 方式 2：通过 Desktop 内置命令行安装
 
@@ -121,7 +124,10 @@ flowchart LR
 1. 先打开一次 DSH Desktop 完成初始化，然后**完全退出**应用（确认托盘/进程已退出）。
 2. 打开 PowerShell 执行安装（任选一种）：
    ```powershell
-   # 推荐：使用 Release 下载的 .tgz 安装
+   # 最推荐：直接从 npm 安装
+   dsh plugin --profile desktop add dsh-plugin-realtime-agent
+
+   # 或使用 Release 下载的 .tgz 安装
    dsh plugin --profile desktop add C:\Downloads\dsh-plugin-realtime-agent-0.0.1.tgz
 
    # 或直接从 GitHub 安装
@@ -142,13 +148,16 @@ dsh plugin --profile desktop remove dsh-plugin-realtime-agent
 将插件安装到 `web` profile（任选一种方式）：
 
 ```powershell
-# 方式 1（推荐）：通过 GitHub Release 下载的 .tgz 安装
+# 方式 1（最推荐）：直接从 npm 安装
+dsh plugin --profile web add dsh-plugin-realtime-agent
+
+# 方式 2：通过 GitHub Release 下载的 .tgz 安装
 dsh plugin --profile web add .\dsh-plugin-realtime-agent-0.0.1.tgz
 
-# 方式 2：直接从 GitHub 安装
+# 方式 3：直接从 GitHub 安装
 dsh plugin --profile web add github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.1
 
-# 方式 3：本地克隆构建后安装（适合二次开发）
+# 方式 4：本地克隆构建后安装（适合二次开发）
 git clone https://github.com/tofu-zyc/dsh-plugin-realtime-agent.git
 cd dsh-plugin-realtime-agent
 pnpm install
