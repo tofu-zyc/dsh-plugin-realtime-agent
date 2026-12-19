@@ -195,7 +195,9 @@ dsh plugin --profile web remove dsh-plugin-realtime-agent
    - Send a message in DSH chat to start automatically, **or**
    - Click the **floating blue status ball** on your desktop.
 3. **Interact Live**:
-   - Speak or type in the floating input box anytime to guide or adjust what the agent is doing.
+   - Hover over the edge tab to expand the ball. Drag it to reposition it. On release it docks to the nearest side and retracts when idle.
+   - Hover over the ball for status and select **详情** for recent activity. Right-click to show or hide the input box or disable docking to keep the ball where you drop it.
+   - Speak or type in the floating input box and press Enter to submit.
    - Use your mouse/keyboard directly in any other window whenever you want to take over.
 4. **Pause & Stop**:
    - **Pause / Resume**: Click the floating ball (or use its right-click menu).
