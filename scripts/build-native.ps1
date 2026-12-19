@@ -33,7 +33,7 @@ if ($null -eq $cl) {
   Write-Host 'Building realtime-vision.exe...'
   Push-Location (Join-Path $root 'native')
   try {
-    & cl.exe /nologo /EHsc /O2 /std:c++17 /DUNICODE /D_UNICODE `
+    & cl.exe /nologo /utf-8 /EHsc /O2 /std:c++20 /DUNICODE /D_UNICODE `
       realtime-vision.cpp `
       /Fe:"$outDir\realtime-vision.exe" `
       user32.lib gdi32.lib d3d11.lib dxgi.lib windowscodecs.lib ole32.lib dwmapi.lib psapi.lib shcore.lib

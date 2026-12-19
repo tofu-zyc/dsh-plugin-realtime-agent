@@ -1421,10 +1421,14 @@ int64_t g_lastOverlayRefreshMs = 0;
 
 bool isOverlayClassName(HWND hwnd) {
   if (!hwnd) return false;
-  wchar_t cls[64];
-  int len = GetClassNameW(hwnd, cls, 64);
-  if (len <= 0) return false;
-  return wcsncmp(cls, L"DshRealtimeOverlay", 18) == 0;
+  wchar_t cls[128];
+  int len = GetClassNameW(hwnd, cls, 128);
+  if (len > 0 && wcsstr(cls, L"DshRealtimeOverlay") != nullptr) return true;
+  DWORD pid = 0;
+  GetWindowThreadProcessId(hwnd, &pid);
+  if (pid == 0) return false;
+  std::string proc = processNameForPid(pid);
+  return _stricmp(proc.c_str(), "realtime-overlay") == 0;
 }
 
 void refreshOverlayWindowCache() {

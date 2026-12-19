@@ -195,14 +195,9 @@ class LayeredForm : Form {
     get { return true; }
   }
 
-  protected virtual string OverlayClassName {
-    get { return "DshRealtimeOverlayPanel"; }
-  }
-
   protected override CreateParams CreateParams {
     get {
       CreateParams cp = base.CreateParams;
-      cp.ClassName = OverlayClassName;
       cp.ExStyle |= NativeMethods.WS_EX_LAYERED | NativeMethods.WS_EX_TOOLWINDOW | NativeMethods.WS_EX_NOACTIVATE;
       if (ClickThrough) cp.ExStyle |= NativeMethods.WS_EX_TRANSPARENT;
       return cp;
@@ -268,9 +263,6 @@ static class DrawUtil {
 }
 
 class BallForm : LayeredForm {
-  protected override string OverlayClassName {
-    get { return "DshRealtimeOverlayBall"; }
-  }
   readonly string statusPath;
   readonly string commandPath;
   readonly string posPath;
@@ -685,14 +677,6 @@ class InputForm : Form {
 
   protected override bool ShowWithoutActivation {
     get { return true; }
-  }
-
-  protected override CreateParams CreateParams {
-    get {
-      CreateParams cp = base.CreateParams;
-      cp.ClassName = "DshRealtimeOverlayInput";
-      return cp;
-    }
   }
 
   static long NowTickMs() {
