@@ -53,6 +53,11 @@ import {
   type StreamFrame,
   type VisionAction,
   type VisionActionExecutionResult,
+  type ZoomRequest,
+  type SnapshotFrame,
+  MAX_ZOOM_REGIONS,
+  type ZoomRegion,
+  type ZoomView,
 } from './types.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -75,6 +80,7 @@ type ObservationSource = Extract<UserMessage['source'], { readonly kind: 'realti
 type UnifiedWakeSource = Extract<FramePacket['source'], 'directive' | 'resume' | 'stream' | 'heartbeat' | 'human' | 'user' | 'look' | 'voice_delta' | 'voice_barge_in'> | 'typed_input'
 
 interface UnifiedWake {
+  readonly zoom?: ZoomRequest
   readonly source: UnifiedWakeSource
   readonly streamId: string
   readonly requestedAtMs: number
@@ -97,6 +103,7 @@ interface HumanTakeoverBurst {
 }
 
 interface ActiveUnifiedTurn {
+  readonly zoomRegions: ZoomRegion[]
   readonly turnId: string
   readonly nativeTurn: number
   readonly packetId: string
@@ -260,6 +267,7 @@ function assertNever(value: never): never {
 }
 
 const TARGET_MISMATCH_ERRORS: ReadonlySet<string> = new Set([
+  'TARGET_NOT_FOREGROUND',
   'TARGET_IS_AGENT_UI',
   'AGENT_UI_FOCUS',
   'AGENT_UI_FOCUS_REJECTED',
@@ -426,8 +434,10 @@ export class UnifiedRealtimeSession {
   private turnRunning = false
   private deliveryInFlight = false
   private snapshotInFlight = 0
+  private consecutiveZooms = 0
   private lastObservationAtMs = 0
-  private lastActionAtMs = 0
+  // Action and observation timestamps can share a millisecond. Track the sequence instead.
+  private observedActionCount = 0
   private lastForeground: (NativeHumanForeground & { readonly agentUi: boolean }) | undefined
   private lastHumanActivity: HumanActivitySnapshot | undefined
   private humanBurst: HumanTakeoverBurst | undefined
@@ -1099,7 +1109,7 @@ export class UnifiedRealtimeSession {
     if (this.manualPaused) return messages
     const wake = this.consumeWakeForStep()
     if (wake === undefined) return messages
-    if (wake.source === 'stream' && this.lastActionAtMs > this.lastObservationAtMs) {
+    if (wake.source === 'stream' && this.stats.actionsDispatched > this.observedActionCount) {
       await this.ensureFreshFrame(350)
     }
     if (!this.isActive() || signal?.aborted === true) return messages
@@ -1129,6 +1139,7 @@ export class UnifiedRealtimeSession {
   }
 
   private prepareNativeTurn(nativeTurn: number, meta: ObservationMeta, _step: number): void {
+    if (meta.trigger !== 'look') this.consecutiveZooms = 0
     const previous = this.activeTurn
     if (previous !== undefined && previous.nativeTurn !== nativeTurn) {
       // A newer native turn supersedes the old one: revoke anything still queued so a late
@@ -1140,6 +1151,7 @@ export class UnifiedRealtimeSession {
     this.turnSeq += 1
     const now = this.nowMs()
     const turn: ActiveUnifiedTurn = {
+      zoomRegions: [],
       turnId: `realtime-${this.turnSeq}`,
       nativeTurn,
       packetId: `realtime-packet-${this.turnSeq}`,
@@ -1336,7 +1348,15 @@ export class UnifiedRealtimeSession {
       return
     }
     const hasGuiAction = turn.actions.some(record => record.op !== 'wait' && record.op !== 'wait_until')
-    if (hasGuiAction) {
+    const reference = turn.frames.at(-1)
+    if (reference && turn.zoomRegions.length > 0 && !turn.cancelled && !turn.interrupted && !turn.bargeIn
+      && turn.intentEpoch === this.intentEpoch && turn.revision === this.revision && !this.humanYield
+      && endReason !== 'error' && endReason !== 'interrupted' && this.consecutiveZooms < this.config.loop.maxWatchLooks) {
+      this.consecutiveZooms += 1
+      this.requestWake('look', turn.wake.streamId, hasGuiAction ? this.config.loop.settleMs : 0, true, false, {
+        zoomId: randomUUID(), refWidth: reference.width, refHeight: reference.height, regions: turn.zoomRegions,
+      })
+    } else if (hasGuiAction) {
       const settleMs = this.config.loop.settleMs ?? 120
       this.requestWake('stream', this.primaryStreamId() ?? 'desktop', settleMs, true)
     } else if (this.pendingWake === undefined) {
@@ -2125,7 +2145,7 @@ export class UnifiedRealtimeSession {
     return wake
   }
 
-  private requestWake(source: UnifiedWakeSource, streamId: string | undefined, delayMs = 0, force = false, urgent = false): void {
+  private requestWake(source: UnifiedWakeSource, streamId: string | undefined, delayMs = 0, force = false, urgent = false, zoom?: ZoomRequest): void {
     if (!this.isActive() || !this.begun || streamId === undefined || !this.streams.hasStream(streamId)) return
     if (this.manualPaused && source !== 'user' && source !== 'directive' && source !== 'resume') return
     const now = this.nowMs()
@@ -2150,6 +2170,7 @@ export class UnifiedRealtimeSession {
     this.pendingWake = {
       source,
       streamId,
+      ...zoom !== undefined ? { zoom } : {},
       requestedAtMs: existing !== undefined && existing.source === source ? existing.requestedAtMs : now,
       readyAtMs,
     }
@@ -2184,7 +2205,7 @@ export class UnifiedRealtimeSession {
     this.deliveryInFlight = true
     try {
       if (!this.streams.hasStream(wake.streamId)) return
-      if (this.lastActionAtMs > this.lastObservationAtMs) await this.ensureFreshFrame(350)
+      if (!wake.zoom && this.stats.actionsDispatched > this.observedActionCount) await this.ensureFreshFrame(350)
       if (!this.isActive() || this.manualPaused || this.turnRunning) {
         if (this.isActive() && !this.manualPaused) this.restoreWake(wake)
         return
@@ -2222,12 +2243,11 @@ export class UnifiedRealtimeSession {
     }
   }
 
-  private async ensureFreshFrame(timeoutMs: number): Promise<void> {
-    const streamId = this.primaryStreamId()
+  private async ensureFreshFrame(timeoutMs: number, streamId = this.primaryStreamId(), zoom?: ZoomRequest): Promise<SnapshotFrame | null | undefined> {
     if (streamId === undefined || !this.streams.hasStream(streamId)) return
     this.snapshotInFlight += 1
     try {
-      await this.streams.requestSnapshot(streamId, timeoutMs)
+      return await this.streams.requestSnapshot(streamId, timeoutMs, zoom)
     } catch {
       // Snapshot is best-effort; the latest ring frame remains available.
     } finally {
@@ -2239,6 +2259,13 @@ export class UnifiedRealtimeSession {
     if (!this.isActive()) return undefined
     const streamId = wake.streamId
     if (!this.streams.hasStream(streamId)) return undefined
+    const requested = wake.zoom
+    const actionCount = this.stats.actionsDispatched
+    const revision = this.revision
+    const intent = this.intentEpoch
+    const detailFrame = requested && await this.ensureFreshFrame(1200, streamId, requested)
+    if (requested && (!this.isActive() || this.manualPaused || this.userTurnPending || this.humanYield
+      || revision !== this.revision || intent !== this.intentEpoch)) return undefined
     const ring = this.streams.getFrames(streamId)
     const latest = ring.at(-1)
     if (latest === undefined) return undefined
@@ -2249,7 +2276,7 @@ export class UnifiedRealtimeSession {
     const selected = selectFramesFromRing(candidates, {
       nowMs: selectionAtMs,
       windowMs: 1000,
-      maxFrames: this.config.unified.maxFrames,
+      maxFrames: requested ? 1 : this.config.unified.maxFrames,
       endTMs: latest.frameTMs,
       includeLatestIfOld: true,
     })
@@ -2269,6 +2296,9 @@ export class UnifiedRealtimeSession {
       `[AWAIT] mode=${this.awaitMode ?? 'none'}${this.awaitReason !== undefined ? ` reason=${this.awaitReason}` : ''}`,
       this.state.consumeStateDiff(),
       'ACCESSIBILITY TREE: unavailable (desktop-only capture; use pixel coordinates from the latest image).',
+      this.config.loop.maxWatchLooks <= 0 || (requested && this.consecutiveZooms >= this.config.loop.maxWatchLooks)
+        ? 'Zoom limit reached. Use the overview and do not request another zoom this turn.'
+        : `For detail, batch up to ${MAX_ZOOM_REGIONS} ZOOM x y width height (overview pixels, top-left) or ZOOM_CURSOR (current pointer, no movement) commands together. End the turn after them. Only act in the LAST full image.`,
       'ACTIONS: Write commands as uppercase keywords with space-separated arguments; whitespace (newlines or spaces) separates commands, and each command executes as soon as its required arguments are complete. Put WAIT 200 between consecutive discrete GUI inputs (KEY, CLICK, DRAG) in one turn so each input is processed. Other text is your reply. Coordinates use the latest attached image pixel space: read the actual image=WxH from the frame label (the image is automatically scaled from the user screen aspect ratio; never assume a fixed size). [TYPED INPUT] carries live text typed by the user in the floating input box (act on clear intent even before Enter; recent holds submitted text). Outcomes in RECENT EVENTS: SUCCEEDED, HUMAN_YIELD, STALE_CONTROL_EPOCH, UNCERTAIN, or error; outcomes also name the foreground/hit window that received the input (e.g. SUCCEEDED → Chrome (chrome)). Click the visual center of small targets; when unsure, MOVE over it, WAIT 400, and check the next observation for a tooltip before clicking. Use DRAG for straight lines/shape drags and STROKE for smooth freehand curves (optional durationMs). Never claim success or failure before seeing the outcome.',
     ].join('\n')
     const content: ContentBlock[] = [{ type: 'text', text: header }]
@@ -2277,7 +2307,7 @@ export class UnifiedRealtimeSession {
       for (let index = 0; index < selected.entries.length; index += 1) {
         const frame = selected.entries[index]!.frame
         frameSeqs.push(frame.seq)
-        content.push({ type: 'text', text: `[frame ${index + 1}/${selected.entries.length} stream=${streamId} seq=${frame.seq} t=${selected.entries[index]!.tOffsetMs}ms frameTMs=${frame.frameTMs} image=${frame.width}x${frame.height}]` })
+        const label = `[frame ${index + 1}/${selected.entries.length} stream=${streamId} seq=${frame.seq} t=${selected.entries[index]!.tOffsetMs}ms frameTMs=${frame.frameTMs} image=${frame.width}x${frame.height}]`
         if (this.attachments !== undefined) {
           try {
             const ref = await this.attachments.saveImage({
@@ -2285,16 +2315,24 @@ export class UnifiedRealtimeSession {
               mediaType: 'image/jpeg',
               name: `realtime-${this.runId}-${streamId}-f${frame.seq}.jpg`,
             })
-            content.push({ type: 'image', attachment: ref })
+            // Never expose a crop as the only image or as an input coordinate reference.
+            if (requested) {
+              const detail = detailFrame?.seq === frame.seq ? detailFrame.zoom : undefined
+              const crops = await Promise.all(requested.regions.map((_, index) =>
+                this.zoomBlocks(frame, detail?.views[index], index + 1, requested.regions.length)))
+              content.push(...crops.flat())
+            }
+            content.push({ type: 'text', text: label }, { type: 'image', attachment: ref })
           } catch (error: unknown) {
             this.pushEvent('error', `failed to attach frame ${frame.seq}: ${errorText(error)}`)
+            content.push({ type: 'text', text: `${label} IMAGE UNAVAILABLE: failed to attach overview.` })
           }
         } else {
           content.push({ type: 'text', text: 'IMAGE UNAVAILABLE: attachments service is not mounted.' })
           break
         }
       }
-      content.push({ type: 'text', text: 'The LAST image is current. Emit your next reply and command lines now.' })
+      if (content.at(-1)?.type === 'image') content.push({ type: 'text', text: 'The LAST image is current. Emit your next reply and command lines now.' })
     } else {
       content.push({ type: 'text', text: `No new frame since seq ${previousSeq ?? latest.seq}; the last attached image is still current (frame age ${frameAgeMs}ms).` })
     }
@@ -2318,6 +2356,7 @@ export class UnifiedRealtimeSession {
     this.modelSeenDraft = this.typedInputDraft
     this.suppressedDraftText = ''
     this.lastObservedSeqByStream.set(streamId, latest.seq)
+    this.observedActionCount = actionCount
     this.lastObservationAtMs = this.nowMs()
     return {
       message,
@@ -2330,6 +2369,32 @@ export class UnifiedRealtimeSession {
         frameAgeMs,
         queueWaitMs,
       },
+    }
+  }
+
+  private async zoomBlocks(frame: StreamFrame, zoom: ZoomView | undefined, index: number, count: number): Promise<ContentBlock[]> {
+    const label = `ZOOM ${index}/${count} seq=${frame.seq}`
+    if (!zoom || 'error' in zoom || !this.attachments) {
+      const reason = zoom && 'error' in zoom ? zoom.error : 'no matching fresh snapshot'
+      return [{ type: 'text', text: `[${label} UNAVAILABLE: ${reason}. Use the overview.]` }]
+    }
+    const { x, y, w, h } = zoom.rect
+    const pointer = zoom.cursor
+      ? ` cursorInOverview=(${zoom.cursor.x},${zoom.cursor.y}) cursorInDetail=(${Math.floor((zoom.cursor.x - x) * zoom.width / w)},${Math.floor((zoom.cursor.y - y) * zoom.height / h)})`
+      : ''
+    try {
+      const attachment = await this.attachments.saveImage({
+        data: Buffer.from(zoom.jpegBase64, 'base64'),
+        mediaType: 'image/jpeg',
+        name: `realtime-${this.runId}-${frame.streamId}-f${frame.seq}-zoom-${index}.jpg`,
+      })
+      return [{
+        type: 'text',
+        text: `[${label} overviewRect=(x=${x},y=${y},w=${w},h=${h})${pointer} detail=${zoom.width}x${zoom.height}] Read only. Use the final full overview for action coordinates.`,
+      }, { type: 'image', attachment }]
+    } catch (error: unknown) {
+      this.pushEvent('error', `failed to attach zoom: ${errorText(error)}`)
+      return [{ type: 'text', text: `[${label} UNAVAILABLE: attachment failed. Use the overview.]` }]
     }
   }
 
@@ -2466,7 +2531,27 @@ export class UnifiedRealtimeSession {
   private async executeCommand(turn: ActiveUnifiedTurn, command: UnifiedCommand): Promise<void> {
     if (turn.stopGeneration || turn.interrupted || turn.done || !this.isActive()) return
     if (turn.cancelled || this.activeTurn !== turn || turn.intentEpoch !== this.intentEpoch) return
+    // Once a batch starts, do not act on a detail image the model hasn't seen yet.
+    if (turn.zoomRegions.length && command.kind !== 'zoom' && command.kind !== 'zoom_cursor') return
     switch (command.kind) {
+      case 'zoom':
+      case 'zoom_cursor': {
+        if (this.consecutiveZooms >= this.config.loop.maxWatchLooks) {
+          turn.stopGeneration = true
+          this.state.appendEvent({ actor: 'runtime', kind: 'zoom_limit', summary: 'Zoom limit reached. Use the overview.' })
+          return
+        }
+        const region: ZoomRegion = command.kind === 'zoom_cursor'
+          ? { mode: 'cursor' }
+          : { mode: 'region', x: command.x, y: command.y, width: command.width, height: command.height }
+        if (turn.zoomRegions.length >= MAX_ZOOM_REGIONS) return
+        if (turn.zoomRegions.some(other => other.mode === 'cursor' ? region.mode === 'cursor'
+          : region.mode === 'region' && other.x === region.x && other.y === region.y
+            && other.width === region.width && other.height === region.height)) return
+        turn.zoomRegions.push(region)
+        this.logger.append({ t_ms: this.logger.elapsedMs(), run: this.runId, rev: 1, event: 'command', turnId: turn.turnId, command: describeUnifiedCommand(command) })
+        return
+      }
       case 'task_add': {
         const task = this.state.addTask({
           id: this.nextTaskId(),
@@ -2811,6 +2896,7 @@ export class UnifiedRealtimeSession {
         ...routed.fallbackReason !== undefined ? { fallbackReason: routed.fallbackReason } : {},
         ...routed.fallbackDetail !== undefined ? { fallbackDetail: routed.fallbackDetail } : {},
         ...routed.result.error !== undefined ? { error: routed.result.error } : {},
+        ...routed.result.inputBlockReason !== undefined ? { inputBlockReason: routed.result.inputBlockReason } : {},
         ...routed.result.fgTitle !== undefined ? { fgTitle: routed.result.fgTitle } : {},
         ...routed.result.fgProcess !== undefined ? { fgProcess: routed.result.fgProcess } : {},
         ...routed.result.hitTitle !== undefined ? { hitTitle: routed.result.hitTitle } : {},
@@ -3173,7 +3259,6 @@ export class UnifiedRealtimeSession {
     if (record.executor === 'cua') this.stats.cuaActions += 1
     else this.stats.nativeActions += 1
     if (record.fallbackReason?.startsWith('cua_') === true) this.stats.cuaFallbacks += 1
-    this.lastActionAtMs = this.nowMs()
     const outcome = record.outcome ?? (record.ok ? 'SUCCEEDED' : record.error ?? 'UNCERTAIN')
     const targetTitle = record.hitTitle ?? record.fgTitle
     const targetProcess = record.hitTitle !== undefined ? record.hitProcess : record.fgProcess
@@ -3209,6 +3294,7 @@ export class UnifiedRealtimeSession {
       ...record.fallbackDetail !== undefined ? { fallbackDetail: record.fallbackDetail } : {},
       ...record.latencyMs !== undefined ? { latencyMs: record.latencyMs } : {},
       ...record.error !== undefined ? { error: record.error } : {},
+      ...record.inputBlockReason !== undefined ? { inputBlockReason: record.inputBlockReason } : {},
       ...record.fgTitle !== undefined ? { fgTitle: record.fgTitle } : {},
       ...record.fgProcess !== undefined ? { fgProcess: record.fgProcess } : {},
       ...record.hitTitle !== undefined ? { hitTitle: record.hitTitle } : {},

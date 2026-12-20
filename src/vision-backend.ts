@@ -20,6 +20,8 @@ import {
   type VisionFrame,
   type VisionMetrics,
   type VisionStreamConfig,
+  type ZoomRequest,
+  type ZoomResult,
 } from './types.ts'
 
 /** Default adaptive stream configuration (DXGI event-driven + 32x18 classic block filter). */
@@ -67,6 +69,8 @@ interface PendingActionWaiter {
 }
 
 interface NativeEventPayload {
+  readonly inputBlockReason?: string
+  readonly zoom?: ZoomResult
   readonly event?: string
   readonly backend?: 'dxgi' | 'gdi'
   readonly screenWidth?: number
@@ -350,9 +354,16 @@ export class NativeVisionBackend implements VisionBackend {
     this.writeCommand({ cmd: 'stop' })
   }
 
-  async snapshot(): Promise<void> {
+  async snapshot(zoom?: ZoomRequest): Promise<void> {
     await this.ensureStarted()
-    this.writeCommand({ cmd: 'snapshot' })
+    if (!zoom) return this.writeCommand({ cmd: 'snapshot' })
+    const { regions, ...reference } = zoom
+    const payload: Record<string, unknown> = { cmd: 'snapshot', ...reference }
+    // The native JSON reader uses indexed fields for a bounded batch.
+    for (const [index, region] of regions.entries()) {
+      for (const [key, value] of Object.entries(region)) payload[`${key}${index}`] = value
+    }
+    this.writeCommand(payload)
   }
 
   async executeAction(
@@ -545,6 +556,7 @@ export class NativeVisionBackend implements VisionBackend {
 
         if (ev.event === 'frame' && typeof ev.jpegBase64 === 'string') {
           const frame: VisionFrame = {
+            ...ev.zoom !== undefined ? { zoom: ev.zoom } : {},
             seq: ev.seq ?? 0,
             tMs: ev.tMs ?? Date.now(),
             width: ev.width ?? this.screenWidth,
@@ -681,6 +693,7 @@ export class NativeVisionBackend implements VisionBackend {
             waiter.resolve({
               id: ev.id,
               op: ev.op ?? 'click',
+              ...ev.inputBlockReason !== undefined ? { inputBlockReason: ev.inputBlockReason } : {},
               ok: ev.ok === true,
               tMs: ev.tMs ?? Date.now(),
               ...ev.pxX !== undefined ? { pxX: ev.pxX } : {},

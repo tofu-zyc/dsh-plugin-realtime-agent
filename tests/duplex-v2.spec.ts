@@ -52,7 +52,10 @@ class FakeDesktopBackend implements StreamBackend {
   ): Promise<VisionActionExecutionResult> {
     this.executed.push({ id, action, ...options !== undefined ? { options } : {} })
     const rejected = this.rejectErrors.get(action.op)
-    if (rejected !== undefined) return { id, op: action.op, ok: false, tMs: Date.now(), error: rejected }
+    if (rejected !== undefined) return {
+      id, op: action.op, ok: false, tMs: Date.now(), error: rejected,
+      ...rejected === 'TARGET_IS_AGENT_UI' ? { inputBlockReason: 'focus_overlay' } : {},
+    }
     const stale = options?.controlEpoch !== undefined && options.controlEpoch !== this.epoch
     return { id, op: action.op, ok: !stale, tMs: Date.now(), ...stale ? { error: 'STALE_CONTROL_EPOCH' } : {} }
   }
@@ -266,6 +269,9 @@ describe('Duplex v2 P0 — input ownership and action commit', () => {
     const actions = h.session.getSnapshot().executor.recentActions
     expect(actions[0]).toMatchObject({ op: 'type', error: 'TARGET_IS_AGENT_UI' })
     expect(actions[1]).toMatchObject({ op: 'key', error: 'TARGET_IS_AGENT_UI' })
+    expect(h.logger.snapshot()).toContainEqual(expect.objectContaining({
+      event: 'action_recorded', error: 'TARGET_IS_AGENT_UI', inputBlockReason: 'focus_overlay',
+    }))
     expect(h.logger.snapshot().some(event => event.event === 'action_validation' && event.ok === false && event.targetMatched === false)).toBe(true)
 
     h.session.handleSessionEvent(turnEvent('turn/end', 1))

@@ -86,8 +86,45 @@ export interface VisionStreamConfig {
 /** Why a keyframe passed the classic visual motion filter. */
 export type FrameEmitReason = 'initial' | 'motion' | 'settled' | 'snapshot' | 'keepalive'
 
+/** Protocol bound shared with the Windows snapshot reader. */
+export const MAX_ZOOM_REGIONS = 4
+
+/** One read-only crop, expressed in the overview image's coordinate space. */
+export type ZoomRegion =
+  | { readonly mode: 'cursor' }
+  | { readonly mode: 'region'; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+
+/** All regions in a request share one snapshot and the same overview dimensions. */
+export interface ZoomRequest {
+  readonly zoomId: string
+  readonly refWidth: number
+  readonly refHeight: number
+  readonly regions: readonly ZoomRegion[]
+}
+
+/** Returned with its matching overview only. Cursor and rectangle use overview pixels. */
+export type ZoomView =
+  | { readonly error: string }
+  | {
+    readonly rect: FrameSrcRect
+    readonly width: number
+    readonly height: number
+    readonly jpegBase64: string
+    readonly cursor?: { readonly x: number; readonly y: number }
+  }
+
+/** A response keeps request order, including failed crops. */
+export interface ZoomResult {
+  readonly zoomId: string
+  readonly views: readonly ZoomView[]
+}
+
+/** Crops are available only to the requester, never to the ordinary stream ring. */
+export type SnapshotFrame = StreamFrame & { readonly zoom?: ZoomResult }
+
 /** One filtered keyframe emitted by the native DXGI / GDI streaming engine. */
 export interface VisionFrame {
+  readonly zoom?: ZoomResult
   /** Monotonically increasing emitted keyframe sequence number. */
   readonly seq: number
   /** Native monotonic timestamp (ms) when the frame was captured/emitted. */
@@ -173,6 +210,8 @@ export type VisionAction =
 
 /** Result returned by the native SendInput action executor. */
 export interface VisionActionExecutionResult {
+  /** Native foreground/focus check that stopped keyboard input. */
+  readonly inputBlockReason?: string
   readonly id: string
   readonly op: VisionAction['op']
   readonly ok: boolean
@@ -264,7 +303,7 @@ export interface RealtimeLoopConfig {
   readonly maxIdlePollMs: number
   /** Maximum consecutive loop turns before pausing the loop and waking the planner (default 80). */
   readonly maxLoopTurns: number
-  /** Maximum consecutive LOOK requests allowed in watch mode (default 2). */
+  /** Maximum consecutive watch LOOK requests or unified zoom batches (default 2). */
   readonly maxWatchLooks: number
   /** Consecutive action turns with almost no visual change before waking the planner (default 4). */
   readonly noChangeTurns: number
@@ -342,7 +381,7 @@ export interface VisionBackend {
   readonly screenHeight: number
   start(config: VisionStreamConfig): Promise<void>
   stop(): Promise<void>
-  snapshot(): Promise<void>
+  snapshot(zoom?: ZoomRequest): Promise<void>
   executeAction(
     id: string,
     action: Exclude<VisionAction, { readonly op: 'done' | 'skip' }>,
@@ -873,6 +912,7 @@ export interface Directive {
 
 /** One executed action in an executor turn. */
 export interface ActionRecord {
+  readonly inputBlockReason?: string
   readonly turnId: string
   readonly index: number
   readonly atMs: number
@@ -1139,6 +1179,7 @@ export type RealtimeV2TrajectoryEvent =
     readonly run: string
     readonly rev: number
     readonly event: 'action_recorded'
+    readonly inputBlockReason?: string
     readonly turnId: string
     readonly index: number
     readonly streamId: string

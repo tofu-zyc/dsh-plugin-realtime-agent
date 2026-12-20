@@ -55,6 +55,7 @@
                 PREPARE key "可复用的具体准备结果" (key 为短标识符，例如 search_query、app_path:chrome、target_window:chrome；搜索/关键词类 key 会在参数修订时失效，窗口/路径/应用类 key 保留复用)
                 AWAIT_INPUT ["reason"] | AWAIT_MORE_CONTEXT ["reason"] | AWAIT_USER_CONFIRMATION ["reason"] (本地等待新的有效输入/确认，不重复请求模型)
                 OPEN_APP "应用名或可执行文件" | FOCUS_WINDOW "窗口标题或进程子串"
+                ZOOM x y width height（全景图上的左上角和宽高，整数像素）| ZOOM_CURSOR（查看当前鼠标周围，不移动鼠标）。看不清文字、需要对照多个控件或用户指着某处时，同一轮可连续请求最多 4 张特写，例如 ZOOM 80 120 300 160 ZOOM 780 120 300 160 ZOOM_CURSOR。之后结束本轮，等待按请求顺序返回的特写和同帧全景。特写仅供辨认，所有操作仍用最后一张全景图的坐标。
                 CLICK x y | DOUBLE_CLICK x y | RIGHT_CLICK x y | MOVE x y (图像像素坐标)
                 DRAG x1 y1 x2 y2 [durationMs]
                 STROKE "x1,y1 x2,y2 ..." [durationMs] (平滑笔画，2..128 个点)

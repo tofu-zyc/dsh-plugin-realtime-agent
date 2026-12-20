@@ -58,6 +58,8 @@ export type UnifiedCommand = UnifiedCommandBase & (
   | { readonly kind: 'await'; readonly mode: 'input' | 'more_context' | 'user_confirmation'; readonly reason?: string }
   | { readonly kind: 'open_app'; readonly name: string }
   | { readonly kind: 'focus_window'; readonly query: string }
+  | { readonly kind: 'zoom'; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+  | { readonly kind: 'zoom_cursor' }
   | { readonly kind: 'click'; readonly x: number; readonly y: number }
   | { readonly kind: 'double_click'; readonly x: number; readonly y: number }
   | { readonly kind: 'right_click'; readonly x: number; readonly y: number }
@@ -409,6 +411,18 @@ export function parseUnifiedCommandLine(line: string, id: number): UnifiedComman
       const timeoutMs = requireInt(tokens, 1, 'timeoutMs', 50, 30000)
       return { id, rawLine: line, kind: 'wait_until', condition, timeoutMs }
     }
+    case 'ZOOM_CURSOR':
+      requireCount(tokens, name, 0, 0)
+      return { id, rawLine: line, kind: 'zoom_cursor' }
+    case 'ZOOM':
+      requireCount(tokens, name, 4, 4)
+      return {
+        id, rawLine: line, kind: 'zoom',
+        x: requireInt(tokens, 0, 'x', 0, 16383),
+        y: requireInt(tokens, 1, 'y', 0, 16383),
+        width: requireInt(tokens, 2, 'width', 1, 16384),
+        height: requireInt(tokens, 3, 'height', 1, 16384),
+      }
     case 'CLICK':
     case 'DOUBLE_CLICK':
     case 'RIGHT_CLICK':
@@ -596,6 +610,10 @@ export function describeUnifiedCommand(command: UnifiedCommand): string {
       return `GRAB(@${command.target})`
     case 'wait_until':
       return `WAIT_UNTIL(${JSON.stringify(command.condition)}, ${command.timeoutMs}ms)`
+    case 'zoom':
+      return `ZOOM(${command.x}, ${command.y}, ${command.width}, ${command.height})`
+    case 'zoom_cursor':
+      return 'ZOOM_CURSOR'
     case 'click':
       return `CLICK(${command.x}, ${command.y})`
     case 'double_click':
@@ -683,6 +701,7 @@ ASSUME "not-yet-verified assumption" | MISSING "needed information" | NEXT "next
 PREPARE key "reusable prepared result" (key is a short identifier; store concrete queries, paths, window ids, parameters)
 AWAIT_INPUT ["reason"] | AWAIT_MORE_CONTEXT ["reason"] | AWAIT_USER_CONFIRMATION ["reason"] (pause wakeups until new meaningful input/confirmation arrives)
 OPEN_APP "app name or executable" | FOCUS_WINDOW "window title or process substring"
+ZOOM x y width height (top-left and size in overview pixels) | ZOOM_CURSOR (around the current pointer). Batch up to four crops in one reply to compare small text, controls or the area the user points at. End the turn after the zoom commands. Only use the LAST full overview for actions.
 CLICK x y | DOUBLE_CLICK x y | RIGHT_CLICK x y | MOVE x y (image pixel coordinates)
 DRAG x1 y1 x2 y2 [durationMs]
 STROKE "x1,y1 x2,y2 ..." [durationMs] (smooth freehand stroke through 2..128 points)
@@ -730,6 +749,8 @@ const COMMAND_SPECS: ReadonlyMap<string, UnifiedCommandSpec> = new Map<string, U
   ['DRAG_TO', { keyword: 'DRAG_TO', minArgs: 2, optional: 'none' }],
   ['GRAB', { keyword: 'GRAB', minArgs: 1, optional: 'none' }],
   ['WAIT_UNTIL', { keyword: 'WAIT_UNTIL', minArgs: 2, optional: 'none' }],
+  ['ZOOM', { keyword: 'ZOOM', minArgs: 4, optional: 'none' }],
+  ['ZOOM_CURSOR', { keyword: 'ZOOM_CURSOR', minArgs: 0, optional: 'none' }],
   ['CLICK', { keyword: 'CLICK', minArgs: 2, optional: 'none' }],
   ['DOUBLE_CLICK', { keyword: 'DOUBLE_CLICK', minArgs: 2, optional: 'none' }],
   ['RIGHT_CLICK', { keyword: 'RIGHT_CLICK', minArgs: 2, optional: 'none' }],
@@ -968,6 +989,10 @@ export class UnifiedStreamParser {
   private advancePending(out: UnifiedStreamEvent[], final: boolean): boolean {
     const pending = this.pending
     if (pending === undefined) return true
+    if (pending.spec.minArgs === 0 && pending.spec.optional === 'none') {
+      this.settlePending(out, pending, [], pending.tokenEnd)
+      return true
+    }
     while (true) {
       while (this.pos < this.buffer.length && isHorizontalSpace(this.buffer[this.pos]!)) this.pos += 1
       if (this.pos >= this.buffer.length) {

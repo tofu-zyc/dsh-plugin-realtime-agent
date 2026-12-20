@@ -14,7 +14,6 @@
 #endif
 
 #include <windows.h>
-#include <tlhelp32.h>
 #include <dwmapi.h>
 #include <d3d11.h>
 #include <dxgi1_2.h>
@@ -47,8 +46,6 @@
 #include <sstream>
 #include <string>
 #include <thread>
-#include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 #pragma comment(lib, "d3d11.lib")
@@ -74,6 +71,17 @@ std::atomic<bool> g_quit{false};
 std::atomic<bool> g_streaming{false};
 std::atomic<uint64_t> g_streamGeneration{0};
 std::atomic<bool> g_snapshotRequested{false};
+struct ZoomRegion {
+  std::string mode;
+  int x = 0, y = 0, w = 0, h = 0;
+};
+struct ZoomRequest {
+  std::string id;
+  int refW = 0, refH = 0;
+  std::vector<ZoomRegion> regions;
+};
+std::mutex g_snapshotMutex;
+ZoomRequest g_pendingZoom;
 std::atomic<int64_t> g_postActionBoostUntilMs{0};
 std::atomic<uint64_t> g_controlEpoch{0};
 std::atomic<bool> g_actionActive{false};
@@ -711,12 +719,13 @@ class WicJpegEncoder {
       int quality,
       std::vector<uint8_t>& outJpeg,
       int& outW,
-      int& outH) {
+      int& outH,
+      bool allowUpscale = false) {
     if (!factory_ || !bgra || srcW <= 0 || srcH <= 0) return false;
 
     outW = srcW;
     outH = srcH;
-    if (maxWidth > 0 && srcW > maxWidth) {
+    if (maxWidth > 0 && (srcW > maxWidth || allowUpscale)) {
       outW = maxWidth;
       outH = std::max(1, static_cast<int>(std::llround(static_cast<double>(srcH) * maxWidth / srcW)));
     }
@@ -830,6 +839,55 @@ struct FrameGrabResult {
   int roiX = 0;
   int roiY = 0;
 };
+
+// Encode from the very same BGRA surface as the overview. The desktop input
+// transform and the stream's motion filter always refer to the full overview.
+void appendZoomView(std::ostringstream& out, WicJpegEncoder& encoder, const FrameGrabResult& grab,
+                    const ZoomRegion& req, int viewW, int viewH, const POINT* cursor) {
+  out << "{";
+  auto fail = [&](const char* error) { out << "\"error\":\"" << error << "\"}"; };
+  int x = req.x, y = req.y, w = req.w, h = req.h;
+  if (req.mode == "cursor") {
+    if (!cursor) return fail("cursor unavailable");
+    int cx = cursor->x - grab.roiX, cy = cursor->y - grab.roiY;
+    if (cx < 0 || cy < 0 || cx >= grab.roiW || cy >= grab.roiH) return fail("cursor outside captured display");
+    cx = static_cast<int>(static_cast<int64_t>(cx) * viewW / grab.roiW);
+    cy = static_cast<int>(static_cast<int64_t>(cy) * viewH / grab.roiH);
+    w = std::min(384, viewW);
+    h = std::min(256, viewH);
+    x = std::clamp(cx - w / 2, 0, viewW - w);
+    y = std::clamp(cy - h / 2, 0, viewH - h);
+    out << "\"cursor\":{\"x\":" << cx << ",\"y\":" << cy << "},";
+  } else if (req.mode != "region") {
+    return fail("unknown zoom mode");
+  }
+  if (x < 0 || y < 0 || x >= viewW || y >= viewH || w <= 0 || h <= 0) return fail("invalid region");
+  w = std::min(w, viewW - x);
+  h = std::min(h, viewH - y);
+  const double sx = static_cast<double>(grab.roiW) / viewW;
+  const double sy = static_cast<double>(grab.roiH) / viewH;
+  const int left = static_cast<int>(std::floor(x * sx));
+  const int top = static_cast<int>(std::floor(y * sy));
+  const int width = std::min(grab.roiW, static_cast<int>(std::ceil((x + w) * sx))) - left;
+  const int height = std::min(grab.roiH, static_cast<int>(std::ceil((y + h) * sy))) - top;
+  if (width <= 0 || height <= 0 || static_cast<int64_t>(width) * height > 16 * 1024 * 1024)
+    return fail("request a smaller region");
+  std::vector<uint8_t> pixels(static_cast<size_t>(width) * height * 4);
+  for (int row = 0; row < height; ++row) {
+    const size_t offset = (static_cast<size_t>(top + row) * grab.roiW + left) * 4;
+    std::memcpy(pixels.data() + static_cast<size_t>(row) * width * 4, grab.roiBgra.data() + offset, width * 4);
+  }
+  // Prefer native detail. On low-DPI monitors enlarge small controls for readability.
+  int targetW = std::min(std::max(width, 2 * w), static_cast<int>(1024.0 * width / std::max(width, height)));
+  if (targetW <= 0) return fail("region too narrow");
+  std::vector<uint8_t> jpeg;
+  int outW = 0, outH = 0;
+  if (!encoder.encode(pixels.data(), width, height, width * 4, targetW, 93, jpeg, outW, outH, true))
+    return fail("zoom encoding failed");
+  out << "\"rect\":{\"x\":" << x << ",\"y\":" << y << ",\"w\":" << w << ",\"h\":" << h
+      << "},\"width\":" << outW << ",\"height\":" << outH
+      << ",\"jpegBase64\":\"" << base64Encode(jpeg.data(), jpeg.size()) << "\"}";
+}
 
 class DxgiDuplicator {
  public:
@@ -1409,120 +1467,60 @@ std::atomic<int> g_humanWatchScope{0};
 std::atomic<uintptr_t> g_humanWatchTargetRoot{0};
 HANDLE g_humanWakeEvent = nullptr;
 std::atomic<bool> g_humanEmitterRunning{false};
-std::unordered_set<uint32_t> g_agentProcessPids;
 
-struct OverlayWindowEntry {
-  uintptr_t hwnd = 0;
-  DWORD threadId = 0;
-};
-std::mutex g_overlayWindowMutex;
-std::vector<OverlayWindowEntry> g_overlayWindows;
-int64_t g_lastOverlayRefreshMs = 0;
-
-bool isOverlayClassName(HWND hwnd) {
-  if (!hwnd) return false;
-  wchar_t cls[128];
-  int len = GetClassNameW(hwnd, cls, 128);
-  if (len > 0 && wcsstr(cls, L"DshRealtimeOverlay") != nullptr) return true;
+// A background thread can retain an active window and a focused control while
+// another application receives keystrokes. Only inspect the foreground queue.
+const char* agentUiReason(HWND hwnd, bool focus) {
+  if (!hwnd) return nullptr;
+  HWND root = GetAncestor(hwnd, GA_ROOT);
+  if (!root) root = hwnd;
   DWORD pid = 0;
   GetWindowThreadProcessId(hwnd, &pid);
-  if (pid == 0) return false;
-  std::string proc = processNameForPid(pid);
-  return _stricmp(proc.c_str(), "realtime-overlay") == 0;
+  const std::string process = processNameForPid(pid);
+  if (_stricmp(process.c_str(), "realtime-overlay") == 0)
+    return focus ? "focus_overlay" : "foreground_overlay";
+  if (_stricmp(process.c_str(), "DeepSeek Harness") == 0)
+    return focus ? "focus_agent_process" : "foreground_agent_process";
+  wchar_t cls[128]{};
+  if (GetClassNameW(root, cls, 128) && wcsstr(cls, L"DshRealtimeOverlay"))
+    return focus ? "focus_overlay" : "foreground_overlay";
+  wchar_t title[256]{};
+  if (GetWindowTextW(root, title, 256) && wcsstr(title, L"DeepSeek Harness"))
+    return focus ? "focus_agent_title" : "foreground_agent_title";
+  return nullptr;
 }
 
-void refreshOverlayWindowCache() {
-  std::vector<OverlayWindowEntry> found;
-  EnumWindows([](HWND hwnd, LPARAM lParam) -> BOOL {
-    if (!isOverlayClassName(hwnd)) return TRUE;
-    DWORD pid = 0;
-    DWORD tid = GetWindowThreadProcessId(hwnd, &pid);
-    if (tid == 0) return TRUE;
-    auto* list = reinterpret_cast<std::vector<OverlayWindowEntry>*>(lParam);
-    list->push_back(OverlayWindowEntry{reinterpret_cast<uintptr_t>(hwnd), tid});
-    return TRUE;
-  }, reinterpret_cast<LPARAM>(&found));
-  std::lock_guard<std::mutex> lock(g_overlayWindowMutex);
-  g_overlayWindows = std::move(found);
-}
+struct KeyboardTarget {
+  HWND foreground = nullptr;
+  HWND focus = nullptr;
+  const char* error = nullptr;
+  const char* reason = nullptr;
+};
 
-// True when the floating overlay owns keyboard focus even though its window is not the foreground window.
-bool overlayWindowFocused() {
-  std::lock_guard<std::mutex> lock(g_overlayWindowMutex);
-  for (const auto& entry : g_overlayWindows) {
-    GUITHREADINFO gti{};
-    gti.cbSize = sizeof(GUITHREADINFO);
-    if (!GetGUIThreadInfo(entry.threadId, &gti)) continue;
-    if (gti.hwndFocus != nullptr && IsWindow(gti.hwndFocus) && IsWindowVisible(gti.hwndFocus)) return true;
-    if (gti.hwndActive != nullptr && IsWindow(gti.hwndActive)) return true;
-  }
-  return false;
-}
-
-bool overlayPointIsAgentUi(POINT pt) {
-  HWND hit = WindowFromPoint(pt);
-  if (!hit) return false;
-  HWND root = GetAncestor(hit, GA_ROOT);
-  HWND target = root ? root : hit;
-  std::lock_guard<std::mutex> lock(g_overlayWindowMutex);
-  for (const auto& entry : g_overlayWindows) {
-    if (reinterpret_cast<uintptr_t>(target) == entry.hwnd) return true;
-  }
-  return false;
-}
-
-// Refuse automatic TYPE/KEY when the receiving foreground window, focus control, or overlay owns the input.
-bool isAgentUiInputTarget(std::string& reason) {
+KeyboardTarget keyboardTarget() {
   HWND fg = GetForegroundWindow();
-  if (fg) {
-    DWORD pid = 0;
-    GetWindowThreadProcessId(fg, &pid);
-    if (g_agentProcessPids.count(static_cast<uint32_t>(pid)) != 0) {
-      reason = "foreground_agent_process";
-      return true;
-    }
-    HWND fgRoot = GetAncestor(fg, GA_ROOT);
-    if (isOverlayClassName(fgRoot ? fgRoot : fg)) {
-      reason = "foreground_overlay";
-      return true;
-    }
-    wchar_t title[256];
-    int len = GetWindowTextW(fg, title, 256);
-    if (len > 0 && std::wstring(title, static_cast<size_t>(len)).find(L"DeepSeek Harness") != std::wstring::npos) {
-      reason = "foreground_agent_title";
-      return true;
-    }
-    DWORD fgThread = GetWindowThreadProcessId(fg, nullptr);
-    GUITHREADINFO gti{};
-    gti.cbSize = sizeof(GUITHREADINFO);
-    if (fgThread != 0 && GetGUIThreadInfo(fgThread, &gti) && gti.hwndFocus != nullptr) {
-      HWND focus = gti.hwndFocus;
-      DWORD focusPid = 0;
-      GetWindowThreadProcessId(focus, &focusPid);
-      if (g_agentProcessPids.count(static_cast<uint32_t>(focusPid)) != 0) {
-        reason = "focus_agent_process";
-        return true;
-      }
-      HWND focusRoot = GetAncestor(focus, GA_ROOT);
-      if (isOverlayClassName(focusRoot ? focusRoot : focus)) {
-        reason = "focus_overlay";
-        return true;
-      }
-      wchar_t ftitle[256];
-      int flen = GetWindowTextW(focus, ftitle, 256);
-      if (flen > 0 && std::wstring(ftitle, static_cast<size_t>(flen)).find(L"DeepSeek Harness") != std::wstring::npos) {
-        reason = "focus_agent_title";
-        return true;
-      }
-    }
+  if (!fg) return {nullptr, nullptr, "TARGET_MISMATCH", "no_foreground"};
+  if (const char* reason = agentUiReason(fg, false))
+    return {fg, nullptr, "TARGET_IS_AGENT_UI", reason};
+  GUITHREADINFO info{};
+  info.cbSize = sizeof(info);
+  if (!GetGUIThreadInfo(0, &info))
+    return {fg, nullptr, "TARGET_MISMATCH", "foreground_queue_unavailable"};
+  if (info.hwndActive != fg)
+    return {fg, nullptr, "TARGET_MISMATCH", "foreground_changing"};
+  HWND focus = info.hwndFocus;
+  if (!focus || !IsWindow(focus))
+    return {fg, nullptr, "TARGET_MISMATCH", "no_keyboard_focus"};
+  if (focus != fg) {
+    if (const char* reason = agentUiReason(focus, true))
+      return {fg, focus, "TARGET_IS_AGENT_UI", reason};
+    if (GetAncestor(focus, GA_ROOT) != fg)
+      return {fg, focus, "TARGET_MISMATCH", "focus_outside_foreground"};
   }
-  if (overlayWindowFocused()) {
-    reason = "overlay_focus";
-    return true;
-  }
-  return false;
+  if (GetForegroundWindow() != fg)
+    return {fg, focus, "TARGET_MISMATCH", "foreground_changed"};
+  return {fg, focus};
 }
-
 std::mutex g_watchLifecycleMutex;
 std::thread g_hookThread;
 std::thread g_humanEmitterThread;
@@ -1580,54 +1578,19 @@ struct HookForegroundInfo {
   bool agentUi = false;
 };
 
-void refreshAgentProcessTree() {
-  std::unordered_map<uint32_t, uint32_t> parentOf;
-  HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-  if (snap != INVALID_HANDLE_VALUE) {
-    PROCESSENTRY32W pe{};
-    pe.dwSize = sizeof(pe);
-    if (Process32FirstW(snap, &pe)) {
-      do {
-        parentOf[static_cast<uint32_t>(pe.th32ProcessID)] = static_cast<uint32_t>(pe.th32ParentProcessID);
-      } while (Process32NextW(snap, &pe));
-    }
-    CloseHandle(snap);
-  }
-  g_agentProcessPids.clear();
-  uint32_t cur = static_cast<uint32_t>(GetCurrentProcessId());
-  for (int depth = 0; depth < 32 && cur != 0 && cur != 4; ++depth) {
-    if (!g_agentProcessPids.insert(cur).second) break;
-    auto it = parentOf.find(cur);
-    if (it == parentOf.end()) break;
-    cur = it->second;
-  }
-}
-
-HookForegroundInfo hookForegroundInfo() {
+// Classify the actual recipient, not every ancestor of the host process.
+// A launcher such as explorer.exe also owns unrelated windows (e.g. Snap Assist).
+HookForegroundInfo hookForegroundInfo(HWND recipient = nullptr) {
   HookForegroundInfo info;
-  HWND fg = GetForegroundWindow();
-  if (!fg) return info;
+  HWND hwnd = recipient ? recipient : GetForegroundWindow();
+  if (!hwnd) return info;
   DWORD pid = 0;
-  GetWindowThreadProcessId(fg, &pid);
-  info.hwnd = reinterpret_cast<uintptr_t>(fg);
+  GetWindowThreadProcessId(hwnd, &pid);
+  info.hwnd = reinterpret_cast<uintptr_t>(hwnd);
   info.pid = static_cast<uint32_t>(pid);
-  if (g_agentProcessPids.count(info.pid) != 0) {
-    info.agentUi = true;
-    return info;
-  }
-  wchar_t title[256];
-  int len = GetWindowTextW(fg, title, 256);
-  if (len > 0) {
-    std::wstring text(title, static_cast<size_t>(len));
-    if (text.find(L"DeepSeek Harness") != std::wstring::npos) info.agentUi = true;
-  }
-  if (!info.agentUi) {
-    HWND fgRoot = GetAncestor(fg, GA_ROOT);
-    if (isOverlayClassName(fgRoot ? fgRoot : fg) || overlayWindowFocused()) info.agentUi = true;
-  }
+  info.agentUi = agentUiReason(hwnd, false) != nullptr;
   return info;
 }
-
 // Called from hook callbacks and the command thread only through atomic state.
 bool enqueueHumanEvent(
     HumanEventKind kind,
@@ -1801,11 +1764,6 @@ void humanInputEmitterLoop() {
       if (r2 >= w2) break;
       continue;
     }
-    int64_t nowTick = nowMs();
-    if (nowTick - g_lastOverlayRefreshMs >= 500) {
-      g_lastOverlayRefreshMs = nowTick;
-      refreshOverlayWindowCache();
-    }
     if (g_humanWakeEvent) WaitForSingleObject(g_humanWakeEvent, 30);
   }
 }
@@ -1876,9 +1834,10 @@ LRESULT CALLBACK lowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam) {
     g_hookState.accumDist = 0.0;
     return CallNextHookEx(nullptr, nCode, wParam, lParam);
   }
-  HookForegroundInfo fg = hookForegroundInfo();
-  if (!fg.agentUi && overlayPointIsAgentUi(pt)) fg.agentUi = true;
-
+  // A click can land on the other half of a split screen before Windows
+  // activates it. Use the hit window for the takeover decision.
+  HWND hit = wParam == WM_MOUSEMOVE ? nullptr : WindowFromPoint(pt);
+  HookForegroundInfo fg = hookForegroundInfo(hit ? GetAncestor(hit, GA_ROOT) : nullptr);
   if (wParam == WM_MOUSEMOVE) {
     if (!g_hookState.hasMousePos) {
       g_hookState.hasMousePos = true;
@@ -2063,7 +2022,6 @@ bool startHumanWatchLocked(int scope, HWND targetHwnd) {
   if (!g_humanWakeEvent) return false;
   g_humanQueueWrite.store(0);
   g_humanQueueRead.store(0);
-  refreshAgentProcessTree();
   resetHookThreadState();
   g_humanWatchScope.store(scope);
   g_humanWatchTargetRoot.store(reinterpret_cast<uintptr_t>(root));
@@ -2178,7 +2136,17 @@ bool prepareActionTarget(HWND hwnd, bool requireForeground, std::string& errMsg)
 struct ActionEpochGuard {
   bool hasExpected = false;
   uint64_t expected = 0;
-  bool stale() const { return hasExpected && g_controlEpoch.load(std::memory_order_acquire) != expected; }
+  KeyboardTarget keyboard;
+  bool controlStale() const { return hasExpected && g_controlEpoch.load(std::memory_order_acquire) != expected; }
+  bool stale(bool releasingKey = false) const {
+    if (controlStale()) return true;
+    // A shortcut can itself change focus. Always let its key-up events unwind.
+    if (!keyboard.foreground || releasingKey) return false;
+    GUITHREADINFO info{};
+    info.cbSize = sizeof(info);
+    return !GetGUIThreadInfo(0, &info) || info.hwndActive != keyboard.foreground ||
+        info.hwndFocus != keyboard.focus || GetForegroundWindow() != keyboard.foreground;
+  }
 };
 
 void moveCursorExact(int pxX, int pxY, int& actualX, int& actualY) {
@@ -2229,7 +2197,7 @@ bool isExtendedVk(WORD vk) {
 }
 
 bool sendVk(WORD vk, bool keyUp, const ActionEpochGuard* guard = nullptr) {
-  if (guard && guard->stale()) return false;
+  if (guard && guard->stale(keyUp)) return false;
   INPUT inp{};
   inp.type = INPUT_KEYBOARD;
   inp.ki.wVk = vk;
@@ -2412,10 +2380,6 @@ bool sendUnicodeTextDirect(const std::string& utf8, const ActionEpochGuard* guar
       }
       Sleep(4);
       continue;
-    }
-    if (guard && guard->stale()) {
-      staleOut = true;
-      return false;
     }
     INPUT inps[2]{};
     inps[0].type = INPUT_KEYBOARD;
@@ -2684,6 +2648,7 @@ void handleActionCommand(const std::string& line) {
 
   bool ok = true;
   std::string errMsg;
+  const char* inputBlockReason = nullptr;
   int pxX = -1;
   int pxY = -1;
   int actualX = -1;
@@ -2712,7 +2677,12 @@ void handleActionCommand(const std::string& line) {
 
   auto failStale = [&]() {
     ok = false;
-    errMsg = "STALE_CONTROL_EPOCH";
+    if (epochGuard.keyboard.foreground && !epochGuard.controlStale()) {
+      errMsg = "TARGET_MISMATCH";
+      inputBlockReason = "focus_changed_during_input";
+    } else {
+      errMsg = "STALE_CONTROL_EPOCH";
+    }
   };
 
   if (!ok) {
@@ -2925,57 +2895,30 @@ void handleActionCommand(const std::string& line) {
         }
       }
     }
-  } else if (op == "type") {
-    std::string text;
-    if (!jsonGetString(line, "text", text)) {
+  } else if (op == "type" || op == "key") {
+    const bool typing = op == "type";
+    const char* argument = typing ? "text" : "keys";
+    std::string value;
+    if (!jsonGetString(line, argument, value)) {
       ok = false;
-      errMsg = "missing text";
+      errMsg = std::string("missing ") + argument;
     } else {
       HWND targetHwnd = nullptr;
       { std::lock_guard<std::mutex> lock(g_roiMutex); targetHwnd = g_activeHwnd; }
       if (!prepareActionTarget(targetHwnd, requireForeground, errMsg)) {
         ok = false;
       } else {
-        std::string agentUiReason;
-        if (isAgentUiInputTarget(agentUiReason)) {
+        epochGuard.keyboard = keyboardTarget();
+        if (epochGuard.keyboard.error) {
           ok = false;
-          errMsg = "TARGET_IS_AGENT_UI";
-          (void)agentUiReason;
-        } else if (!sendUnicodeText(text, &epochGuard)) {
-          failStale();
-        } else {
-          g_postActionBoostUntilMs.store(nowMs() + 1200);
-        }
-      }
-    }
-  } else if (op == "key") {
-    std::string keys;
-    if (!jsonGetString(line, "keys", keys)) {
-      ok = false;
-      errMsg = "missing keys";
-    } else {
-      HWND targetHwnd = nullptr;
-      { std::lock_guard<std::mutex> lock(g_roiMutex); targetHwnd = g_activeHwnd; }
-      if (!prepareActionTarget(targetHwnd, requireForeground, errMsg)) {
-        ok = false;
-      } else {
-        std::string agentUiReason;
-        if (isAgentUiInputTarget(agentUiReason)) {
-          ok = false;
-          errMsg = "TARGET_IS_AGENT_UI";
-          (void)agentUiReason;
+          errMsg = epochGuard.keyboard.error;
+          inputBlockReason = epochGuard.keyboard.reason;
         } else {
           bool stale = false;
-          if (!sendKeyCombo(keys, &epochGuard, stale)) {
-            ok = false;
-            if (stale) {
-              errMsg = "STALE_CONTROL_EPOCH";
-            } else {
-              errMsg = "unsupported key combo: " + keys;
-            }
-          } else {
-            g_postActionBoostUntilMs.store(nowMs() + 1200);
-          }
+          ok = typing ? sendUnicodeText(value, &epochGuard) : sendKeyCombo(value, &epochGuard, stale);
+          if (ok) g_postActionBoostUntilMs.store(nowMs() + 1200);
+          else if (typing || stale) failStale();
+          else errMsg = "unsupported key combo: " + value;
         }
       }
     }
@@ -3036,6 +2979,7 @@ void handleActionCommand(const std::string& line) {
   if (!hitProcess.empty()) oss << ",\"hitProcess\":\"" << jsonEscape(hitProcess) << "\"";
   if (!hitTitle.empty()) oss << ",\"hitTitle\":\"" << jsonEscape(hitTitle) << "\"";
   if (!ok) oss << ",\"error\":\"" << jsonEscape(errMsg) << "\"";
+  if (inputBlockReason) oss << ",\"inputBlockReason\":\"" << inputBlockReason << "\"";
   oss << "}";
   emitJsonLine(oss.str());
 }
@@ -3123,6 +3067,24 @@ void commandReaderLoop() {
     } else if (cmd == "watch_human_input") {
       handleWatchHumanInputCommand(line);
     } else if (cmd == "snapshot") {
+      std::lock_guard<std::mutex> lock(g_snapshotMutex);
+      ZoomRequest zoom;
+      if (jsonGetString(line, "zoomId", zoom.id) && !zoom.id.empty()) {
+        jsonGetInt(line, "refWidth", zoom.refW);
+        jsonGetInt(line, "refHeight", zoom.refH);
+        // The native command reader accepts flat JSON fields only.
+        for (int i = 0; i < 4; ++i) {
+          const std::string suffix = std::to_string(i);
+          ZoomRegion region;
+          if (!jsonGetString(line, "mode" + suffix, region.mode)) break;
+          jsonGetInt(line, "x" + suffix, region.x);
+          jsonGetInt(line, "y" + suffix, region.y);
+          jsonGetInt(line, "width" + suffix, region.w);
+          jsonGetInt(line, "height" + suffix, region.h);
+          zoom.regions.push_back(region);
+        }
+        g_pendingZoom = std::move(zoom);
+      }
       g_snapshotRequested.store(true);
     } else if (cmd == "tune") {
       std::lock_guard<std::mutex> lock(g_configMutex);
@@ -3609,7 +3571,13 @@ int main(int argc, char** argv) {
     GridDiffStats diffEmit{};
     GridDiffStats diffPrev{};
     bool forcedInitial = wantStream && cfg.forceInitial && !hasEmittedGrid;
-    bool forcedSnap = g_snapshotRequested.exchange(false);
+    ZoomRequest zoom;
+    bool forcedSnap = false;
+    if (g_snapshotRequested.load()) {
+      std::lock_guard<std::mutex> lock(g_snapshotMutex);
+      forcedSnap = g_snapshotRequested.exchange(false);
+      std::swap(zoom, g_pendingZoom);
+    }
 
     auto decide = [&](const uint8_t* grid, double dirtyRatio) -> bool {
       int64_t t = nowMs();
@@ -3659,7 +3627,7 @@ int main(int argc, char** argv) {
         dxgiConsecutiveErrors = 0;
         gotFrame = true;
         ++capturedCount;
-      } else if (st == AcquireStatus::Timeout) {
+      } else if (st == AcquireStatus::Timeout || (forcedSnap && st == AcquireStatus::NoVisualChange)) {
         dxgiConsecutiveErrors = 0;
         // Decay motion EMA during static periods so adaptive FPS smoothly drops back down.
         motionEma *= 0.6;
@@ -3720,6 +3688,9 @@ int main(int argc, char** argv) {
     }
 
     if (gotFrame && shouldEmit && !grab.roiBgra.empty()) {
+      POINT cursor{};
+      bool hasCursor = std::any_of(zoom.regions.begin(), zoom.regions.end(),
+          [](const ZoomRegion& region) { return region.mode == "cursor"; }) && GetCursorPos(&cursor);
       std::vector<uint8_t> jpegBytes;
       int outW = 0, outH = 0;
       if (encoder.encode(
@@ -3773,7 +3744,17 @@ int main(int argc, char** argv) {
             << ",\"jpegBytes\":" << jpegBytes.size()
             << ",\"reason\":\"" << emitReason
             << "\",\"thumbBase64\":\"" << thumbB64
-            << "\",\"jpegBase64\":\"" << b64 << "\"}";
+            << "\",\"jpegBase64\":\"" << b64 << "\"";
+        if (!zoom.id.empty()) {
+          oss << ",\"zoom\":{\"zoomId\":\"" << jsonEscape(zoom.id) << "\",\"views\":[";
+          for (size_t i = 0; i < zoom.regions.size(); ++i) {
+            if (i) oss << ",";
+            if (zoom.refW != outW || zoom.refH != outH) oss << "{\"error\":\"overview size changed\"}";
+            else appendZoomView(oss, encoder, grab, zoom.regions[i], outW, outH, hasCursor ? &cursor : nullptr);
+          }
+          oss << "]}";
+        }
+        oss << "}";
         emitJsonLine(oss.str());
       }
     } else if (gotFrame && !shouldEmit) {

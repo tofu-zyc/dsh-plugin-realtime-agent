@@ -21,9 +21,12 @@ import type {
   StreamFrame,
   StreamLifecycleState,
   StreamScope,
+  SnapshotFrame,
   VisionBackend,
   VisionFrame,
   VisionStreamConfig,
+  ZoomRequest,
+  ZoomResult,
 } from './types.ts'
 import { RealtimeError } from './types.ts'
 import {
@@ -92,7 +95,7 @@ interface ManagedStream {
   readonly scope: StreamScope
   readonly backend: StreamBackend
   readonly frames: StreamFrame[]
-  readonly snapshotWaiters: Set<(frame: StreamFrame | null) => void>
+  readonly snapshotWaiters: Set<(frame: StreamFrame | null, zoom?: ZoomResult) => void>
   readonly disposeFns: Array<() => void>
   firstFrameWaiters: Array<{ resolve: (frame: StreamFrame | null) => void }>
   nativeOffset?: number
@@ -407,10 +410,10 @@ export class StreamManager {
   }
 
   /** Request a fresh snapshot frame from one stream's backend and wait for it (null on timeout). */
-  async requestSnapshot(streamId: string, timeoutMs: number = 500): Promise<StreamFrame | null> {
+  async requestSnapshot(streamId: string, timeoutMs: number = 500, zoom?: ZoomRequest): Promise<SnapshotFrame | null> {
     const managed = this.streams.get(streamId)
     if (managed === undefined) return null
-    return new Promise<StreamFrame | null>((resolvePromise) => {
+    return new Promise<SnapshotFrame | null>((resolvePromise) => {
       let settled = false
       const timer = setTimeout(() => {
         if (settled) return
@@ -418,16 +421,18 @@ export class StreamManager {
         managed.snapshotWaiters.delete(wake)
         resolvePromise(null)
       }, Math.max(1, timeoutMs))
-      const wake = (frame: StreamFrame | null) => {
+      const wake = (frame: StreamFrame | null, result?: ZoomResult) => {
         if (settled) return
+        if (frame !== null && zoom !== undefined && zoom.zoomId !== result?.zoomId) return
         settled = true
         clearTimeout(timer)
         managed.snapshotWaiters.delete(wake)
-        resolvePromise(frame)
+        // Never retain detail images in the shared chronological ring.
+        resolvePromise(frame && zoom ? { ...frame, zoom: result } : frame)
       }
       managed.snapshotWaiters.add(wake)
       try {
-        void managed.backend.snapshot().catch(() => wake(null))
+        void managed.backend.snapshot(zoom).catch(() => wake(null))
       } catch {
         wake(null)
       }
@@ -709,7 +714,7 @@ export class StreamManager {
       for (const waiter of waiters) waiter.resolve(streamFrame)
     }
     if (streamFrame.reason === 'snapshot' && managed.snapshotWaiters.size > 0) {
-      for (const wake of [...managed.snapshotWaiters]) wake(streamFrame)
+      for (const wake of [...managed.snapshotWaiters]) wake(streamFrame, frame.zoom)
     }
     try {
       this.options.onFrame?.(cloneDesc(desc), streamFrame)

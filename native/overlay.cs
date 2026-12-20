@@ -48,6 +48,7 @@ static class NativeMethods {
   [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr hObject);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT lpPoint);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern uint GetDpiForSystem();
 
   public const int WH_KEYBOARD_LL = 13;
@@ -918,7 +919,7 @@ class InputForm : SurfaceForm {
       try {
         NativeMethods.KBDLLHOOKSTRUCT kb = (NativeMethods.KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(NativeMethods.KBDLLHOOKSTRUCT));
         bool injected = (kb.flags & NativeMethods.LLKHF_INJECTED) != 0;
-        if (injected && box != null && box.Focused) {
+        if (injected && box.Focused && NativeMethods.GetForegroundWindow() == Handle) {
           lastInjectedKeyMs = NowTickMs();
           return (IntPtr)1;
         }

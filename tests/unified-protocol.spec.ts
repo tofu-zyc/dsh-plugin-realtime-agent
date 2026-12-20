@@ -23,6 +23,13 @@ function commands(events: readonly UnifiedStreamEvent[]): UnifiedCommand[] {
 }
 
 describe('UnifiedStreamParser', () => {
+  it('accepts mixed zoom commands across chunks and rejects nonpositive crop sizes', () => {
+    const parser = new UnifiedStreamParser()
+    const events = [...parser.push('ZOOM_CURSOR ZOOM 91 80 14'), ...parser.push('0 120\n'), ...parser.finish()]
+    expect(commands(events).map(describeUnifiedCommand)).toEqual(['ZOOM_CURSOR', 'ZOOM(91, 80, 140, 120)'])
+    expect(() => parseUnifiedCommandLine('ZOOM 0 0 0 1', 1)).toThrow()
+  })
+
   it('parses every task, note, semantic, raw, and control command with monotonic ids', () => {
     const parser = new UnifiedStreamParser()
     const script = [

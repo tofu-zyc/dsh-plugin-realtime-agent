@@ -61,6 +61,11 @@ Once installed, it adds a **Realtime Agent** preset to DSH that lets your select
 - **Continuous Visual Awareness**
   Watches your desktop automatically and drives multi-step tasks step by step as the screen updates.
 
+- **On-demand detail views**
+  In unified mode, try “Compare the prices in both columns and check the row under my pointer.” A model with multi-image input can request up to four distinct crops from the same source frame. The crops arrive in request order, followed by the full overview. Ordinary observations still use the default maximum width of 1600 pixels.
+
+  The model uses `ZOOM x y width height` for a rectangle in overview pixels or `ZOOM_CURSOR` for a 384 × 256 area around the pointer. Each crop is capped at 1024 pixels on its longest side. A pointer outside the captured display only affects its own crop. Inspection leaves the pointer in place and all actions use overview coordinates.
+
 - **Live Voice & Floating Input Box**
   - **Voice Input**: Talk naturally to give instructions or refine tasks mid-flight (supports DSH speech-to-text, Windows local speech, or a custom WebSocket ASR server).
   - **Floating Status Ball & Input Box**: Always-on-top desktop widget showing live status even when DSH is minimized. Type into the floating input box anytime—drafts sync live so the agent can start preparing before you even press Enter.
@@ -268,6 +273,10 @@ pnpm pack            # Create distributable .tgz
 - [ ] **Cross-Platform Support**: Explore macOS and Linux support in the future (currently Windows x64 only)
 
 ---
+
+## Keyboard input in split screen
+
+Before typing or sending a shortcut, the plugin checks the foreground window and the control receiving keyboard input. An overlay in the background does not block other apps. Input stops if focus moves to DSH or the floating editor, disappears, or changes mid-command. For diagnostics, check `inputBlockReason` in the `action_recorded` trajectory event. Examples include `foreground_overlay`, `no_keyboard_focus` and `focus_changed_during_input`.
 
 ## Known Limitations (`v0.0.3`)
 

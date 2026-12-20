@@ -12,7 +12,7 @@ import type { NativeHumanInputEvent, NativeStreamStateEvent, NativeWindowInfo } 
 import type { RealtimeVoiceConfig } from '../src/types.ts'
 import { UnifiedRealtimeSession } from '../src/unified-session.ts'
 import type { VoiceBridgeHandlers, VoiceInputSource } from '../src/voice-input.ts'
-import type { VisionAction, VisionActionExecutionResult, VisionFrame, VisionStreamConfig } from '../src/types.ts'
+import type { VisionAction, VisionActionExecutionResult, VisionFrame, VisionStreamConfig, ZoomRequest, ZoomResult } from '../src/types.ts'
 
 class FakeDesktopBackend implements StreamBackend {
   readonly backendName = 'mock' as const
@@ -32,7 +32,24 @@ class FakeDesktopBackend implements StreamBackend {
 
   async start(_config: VisionStreamConfig): Promise<void> { this.pushFrame('initial') }
   async stop(): Promise<void> { this.stopCount += 1 }
-  async snapshot(): Promise<void> { this.pushFrame('snapshot') }
+  readonly zooms: ZoomRequest[] = []
+  async snapshot(request?: ZoomRequest): Promise<void> {
+    if (!request) return this.pushFrame('snapshot')
+    this.zooms.push(request)
+    this.pushFrame('snapshot', {
+      zoomId: request.zoomId,
+      views: request.regions.map(region => {
+        if (region.mode === 'region' && region.x >= 640) return { error: 'invalid region' }
+        const rect = region.mode === 'cursor'
+          ? { x: 0, y: 0, w: 384, h: 256 }
+          : { x: region.x, y: region.y, w: region.width, h: region.height }
+        return {
+          rect, width: rect.w * 2, height: rect.h * 2, jpegBase64: '/9j/4AAQSkZJRg==',
+          ...region.mode === 'cursor' ? { cursor: { x: 80, y: 70 } } : {},
+        }
+      }),
+    })
+  }
   async dispose(): Promise<void> {
     this.disposeCount += 1
     if (this.disposeDelayMs > 0) await new Promise<void>(resolve => setTimeout(resolve, this.disposeDelayMs))
@@ -75,9 +92,10 @@ class FakeDesktopBackend implements StreamBackend {
     }
     for (const listener of this.humanListeners) listener(event)
   }
-  pushFrame(reason: VisionFrame['reason'] = 'motion'): void {
+  pushFrame(reason: VisionFrame['reason'] = 'motion', zoom?: ZoomResult): void {
     this.seq += 1
     const frame: VisionFrame = {
+      ...zoom ? { zoom } : {},
       seq: this.seq,
       tMs: this.seq * 60,
       width: 640,
@@ -241,6 +259,47 @@ function hasImage(message: UserMessage | undefined): boolean {
 }
 
 describe('UnifiedRealtimeSession (native agent runtime)', () => {
+  it('batches distinct zoom regions with the cursor and keeps the final overview as the action reference', async () => {
+    const h = await makeHarness()
+    try {
+      await h.session.start()
+      await h.session.addDesktopStream()
+      h.session.begin()
+      await h.session.augmentPreStepMessages([], 1, 1)
+      h.session.handleSessionEvent(turnEvent('turn/start', 1))
+      h.session.handleAssistantStream(startAttempt(1))
+      h.session.handleAssistantStream(textChunk('attempt-1', 'ZOOM 40 30 110 60 ZOOM_CUR'))
+      h.session.handleAssistantStream(textChunk('attempt-1', 'SOR ZOOM_CURSOR ZOOM 400 60 100 70 ZOOM 710 20 90 70 ZOOM 55 40 30 20 CLICK 9 9\n', 1))
+      h.session.handleAssistantStream(endAttempt('attempt-1', 'committed', 2))
+      h.session.handleSessionEvent(turnEvent('turn/end', 1))
+      await waitFor(() => h.followups.length > 0, 'zoom observation')
+      expect(h.backend.zooms).toHaveLength(1)
+      expect(h.backend.zooms[0]).toMatchObject({ refWidth: 640, refHeight: 360, regions: [
+        { mode: 'region', x: 40, y: 30, width: 110, height: 60 }, { mode: 'cursor' },
+        { mode: 'region', x: 400 }, { mode: 'region', x: 710 },
+      ] })
+      expect(h.backend.executed).toHaveLength(0)
+      const message = h.followups[0]!
+      const text = observationText(message)
+      expect(text).toContain('ZOOM 1/4 seq=2 overviewRect=(x=40,y=30,w=110,h=60)')
+      expect(text).toContain('cursorInOverview=(80,70) cursorInDetail=(160,140)')
+      expect(text).toContain('ZOOM 4/4 seq=2 UNAVAILABLE: invalid region')
+      expect(text.indexOf('[frame 1/1')).toBeGreaterThan(text.indexOf('ZOOM 4/4'))
+      expect(message.content.filter(block => block.type === 'image')).toHaveLength(4)
+      await h.session.augmentPreStepMessages([message], 2, 1)
+      h.session.handleSessionEvent(turnEvent('turn/start', 2))
+      h.session.handleAssistantStream(startAttempt(2, 'attempt-2'))
+      h.session.handleAssistantStream(textChunk('attempt-2', 'CLICK 420 80\n'))
+      h.session.handleAssistantStream(endAttempt('attempt-2'))
+      h.session.handleSessionEvent(turnEvent('turn/end', 2))
+      await waitFor(() => h.followups.length > 1, 'next plain observation')
+      expect(h.backend.executed[0]?.action).toEqual({ op: 'click', x: 420, y: 80 })
+      expect(observationText(h.followups[1])).not.toContain('overviewRect=')
+    } finally {
+      await h.session.stop('test_done')
+    }
+  })
+
   it('records only the desktop, injects a fresh observation, executes streamed command lines, and reports action outcome', async () => {
     const h = await makeHarness()
     await h.session.start()
