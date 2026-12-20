@@ -18,16 +18,18 @@
 ---
 
 > [!WARNING]
-> **Early Preview (`v0.0.3`) & Windows-Only**
-> - This project is an **early work-in-progress preview (`v0.0.3`)**. Features and UX are still evolving rapidly.
+> **Early Preview (`v0.0.4`) & Windows-Only**
+> - This project is an **early work-in-progress preview (`v0.0.4`)**. Features and UX are still evolving rapidly.
 > - **Windows x64 ONLY — macOS and Linux are NOT supported yet.**
 > - This is a **plugin for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness)**, not a standalone agent framework outside DSH.
 
 ---
 
-## [What's new in v0.0.3](https://github.com/tofu-zyc/dsh-plugin-realtime-agent/releases/tag/v0.0.3)
+## [What's new in v0.0.4](https://github.com/tofu-zyc/dsh-plugin-realtime-agent/releases/tag/v0.0.4)
 
-The floating ball docks at the screen edge, retracts when idle and expands on hover. The input box and status card adjust to the available space, and the right-click menu stays open as you move to an item. Select **详情** to see recent activity or right-click to disable docking. Enter still submits and clears the input box.
+The model can request **up to four close-ups and one overview** from the same frame, including the area around your pointer. Try “Compare the numbers in both columns and check the row I'm pointing at.”
+
+This release fixes a split-screen issue where a background overlay could block typing in another app. The plugin checks which window and control will receive keystrokes and stops further input if focus changes.
 
 ## What Is This?
 
@@ -112,11 +114,11 @@ The plugin directly reuses your DSH model, provider configuration, and session h
      ```
    - **Absolute path to a Release `.tgz` tarball** (from [Releases](https://github.com/tofu-zyc/dsh-plugin-realtime-agent/releases)):
      ```text
-     C:\Downloads\dsh-plugin-realtime-agent-0.0.3.tgz
+     C:\Downloads\dsh-plugin-realtime-agent-0.0.4.tgz
      ```
    - **GitHub repository spec**:
      ```text
-     github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.3
+     github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.4
      ```
      > If prompted that build scripts were blocked, click **Allow these scripts and retry** directly in the dialog.
    - **Absolute path to a locally built checkout** (after running `pnpm install && pnpm run build`):
@@ -137,10 +139,10 @@ The plugin directly reuses your DSH model, provider configuration, and session h
    dsh plugin --profile desktop add dsh-plugin-realtime-agent
 
    # Or install from the downloaded Release .tgz
-   dsh plugin --profile desktop add C:\Downloads\dsh-plugin-realtime-agent-0.0.3.tgz
+   dsh plugin --profile desktop add C:\Downloads\dsh-plugin-realtime-agent-0.0.4.tgz
 
    # Or install directly from GitHub
-   dsh plugin --profile desktop add github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.3
+   dsh plugin --profile desktop add github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.4
    ```
 3. Reopen DSH Desktop to start using the plugin.
 
@@ -161,10 +163,10 @@ Install into your `web` profile using any of the options below:
 dsh plugin --profile web add dsh-plugin-realtime-agent
 
 # Option 2: from GitHub Release .tgz
-dsh plugin --profile web add .\dsh-plugin-realtime-agent-0.0.3.tgz
+dsh plugin --profile web add .\dsh-plugin-realtime-agent-0.0.4.tgz
 
 # Option 3: directly from GitHub
-dsh plugin --profile web add github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.3
+dsh plugin --profile web add github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.4
 
 # Option 4: local build (for development)
 git clone https://github.com/tofu-zyc/dsh-plugin-realtime-agent.git
@@ -247,7 +249,7 @@ pnpm pack            # Create distributable .tgz
 
 ## Roadmap / TODO
 
-`v0.0.3` is an early preview with continuous screen perception, streaming voice & floating input, human-input yielding, double-Esc stop, speculative planning (`PLAN` / `PREPARE` / `AWAIT_*`), and initial native primitives (`OPEN_APP` / `FOCUS_WINDOW`). Key planned optimizations not yet implemented include:
+`v0.0.4` is an early preview with continuous screen perception, streaming voice & floating input, human-input yielding, double-Esc stop, speculative planning (`PLAN` / `PREPARE` / `AWAIT_*`), and initial native primitives (`OPEN_APP` / `FOCUS_WINDOW`). Key planned optimizations not yet implemented include:
 
 ### Shorter Action Paths (Native Primitives & Condition Waits)
 - [ ] **More Direct Native Primitives**: Add `OPEN_FILE` (safely open verified local files directly instead of navigating menus/folders) and restricted `OPEN_URL`
@@ -278,7 +280,7 @@ pnpm pack            # Create distributable .tgz
 
 Before typing or sending a shortcut, the plugin checks the foreground window and the control receiving keyboard input. An overlay in the background does not block other apps. Input stops if focus moves to DSH or the floating editor, disappears, or changes mid-command. For diagnostics, check `inputBlockReason` in the `action_recorded` trajectory event. Examples include `foreground_overlay`, `no_keyboard_focus` and `focus_changed_during_input`.
 
-## Known Limitations (`v0.0.3`)
+## Known Limitations (`v0.0.4`)
 
 - **Windows x64 only**: macOS and Linux are not supported yet.
 - **Early preview**: Visual click accuracy, complex popups, and long multi-step recovery are still under active development.

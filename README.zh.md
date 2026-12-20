@@ -18,16 +18,18 @@
 ---
 
 > [!WARNING]
-> **早期半成品预览（`v0.0.3`）& 仅支持 Windows**
-> - 本项目目前处于 **早期开发阶段（`v0.0.3` 半成品）**，功能与交互体验仍在持续迭代中。
+> **早期半成品预览（`v0.0.4`）& 仅支持 Windows**
+> - 本项目目前处于 **早期开发阶段（`v0.0.4` 半成品）**，功能与交互体验仍在持续迭代中。
 > - **目前仅支持 Windows x64，macOS 和 Linux 均不支持。**
 > - 这是一个运行在 **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness)** 内的**插件**，不是脱离 DSH 独立运行的 Agent。
 
 ---
 
-## [v0.0.3 更新](https://github.com/tofu-zyc/dsh-plugin-realtime-agent/releases/tag/v0.0.3)
+## [v0.0.4 更新](https://github.com/tofu-zyc/dsh-plugin-realtime-agent/releases/tag/v0.0.4)
 
-悬浮球现在会自动贴边，闲置后收起，移入鼠标即可展开。输入框和状态卡会根据屏幕空间错开，右键菜单在移向选项时保持打开。点击“详情”可查看最近记录，右键可取消自动贴边。回车提交并清空输入框的行为保持不变。
+模型可以一次查看同一帧里的 **4 张局部特写和 1 张全景图**，也可以查看鼠标所指的区域。试试说“对比左右两栏的数字，再看我指的这一行”。
+
+修复了分屏时后台悬浮框误拦模拟按键的问题。发送文字和快捷键前，插件会检查实际接收输入的窗口和控件。焦点中途改变时，后续输入会停止。
 
 ## 这是什么？
 
@@ -112,11 +114,11 @@ flowchart LR
      ```
    - **GitHub Release `.tgz` 压缩包绝对路径**（从 [Releases](https://github.com/tofu-zyc/dsh-plugin-realtime-agent/releases) 下载）：
      ```text
-     C:\Downloads\dsh-plugin-realtime-agent-0.0.3.tgz
+     C:\Downloads\dsh-plugin-realtime-agent-0.0.4.tgz
      ```
    - **GitHub 仓库地址**：
      ```text
-     github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.3
+     github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.4
      ```
      > 如果提示构建脚本被拦截，直接点击弹窗中的 **允许这些脚本并重试** 即可。
    - **本地源码构建目录绝对路径**（需先在目录内运行 `pnpm install && pnpm run build`）：
@@ -137,10 +139,10 @@ flowchart LR
    dsh plugin --profile desktop add dsh-plugin-realtime-agent
 
    # 或使用 Release 下载的 .tgz 安装
-   dsh plugin --profile desktop add C:\Downloads\dsh-plugin-realtime-agent-0.0.3.tgz
+   dsh plugin --profile desktop add C:\Downloads\dsh-plugin-realtime-agent-0.0.4.tgz
 
    # 或直接从 GitHub 安装
-   dsh plugin --profile desktop add github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.3
+   dsh plugin --profile desktop add github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.4
    ```
 3. 重新打开 DSH Desktop 即可使用。
 
@@ -161,10 +163,10 @@ dsh plugin --profile desktop remove dsh-plugin-realtime-agent
 dsh plugin --profile web add dsh-plugin-realtime-agent
 
 # 方式 2：通过 GitHub Release 下载的 .tgz 安装
-dsh plugin --profile web add .\dsh-plugin-realtime-agent-0.0.3.tgz
+dsh plugin --profile web add .\dsh-plugin-realtime-agent-0.0.4.tgz
 
 # 方式 3：直接从 GitHub 安装
-dsh plugin --profile web add github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.3
+dsh plugin --profile web add github:tofu-zyc/dsh-plugin-realtime-agent#v0.0.4
 
 # 方式 4：本地克隆构建后安装（适合二次开发）
 git clone https://github.com/tofu-zyc/dsh-plugin-realtime-agent.git
@@ -247,7 +249,7 @@ pnpm pack            # 打包为 .tgz 安装包
 
 ## 未来计划（Roadmap / TODO）
 
-目前处于 `v0.0.3` 早期半成品阶段，已完成实时看屏、流式语音/悬浮输入、人类输入让权、双击 Esc 急停、通用推测规划（`PLAN` / `PREPARE` / `AWAIT_*`）与基础动作原语（`OPEN_APP` / `FOCUS_WINDOW`）。后续还有大量关键优化尚未实现：
+目前处于 `v0.0.4` 早期半成品阶段，已完成实时看屏、流式语音/悬浮输入、人类输入让权、双击 Esc 急停、通用推测规划（`PLAN` / `PREPARE` / `AWAIT_*`）与基础动作原语（`OPEN_APP` / `FOCUS_WINDOW`）。后续还有大量关键优化尚未实现：
 
 ### 缩短常用操作路径（条件等待 & 本地原语）
 - [ ] **更多本地直达原语**：补充 `OPEN_FILE`（安全直接打开已核实的本地文件，避免绕菜单找目录）与受限 `OPEN_URL` 等短路径能力
@@ -278,7 +280,7 @@ pnpm pack            # 打包为 .tgz 安装包
 
 插件发送文字或快捷键前会检查前台窗口和实际接收输入的控件。后台悬浮框不会阻止其他应用接收输入。焦点切到 DSH 或悬浮输入框、丢失或在输入中途改变时，插件停止后续输入。排错时可查看轨迹日志中 `action_recorded` 的 `inputBlockReason` 字段，例如 `foreground_overlay`、`no_keyboard_focus` 或 `focus_changed_during_input`。
 
-## 已知说明（`v0.0.3`）
+## 已知说明（`v0.0.4`）
 
 - 目前仅支持 **Windows x64**，macOS 和 Linux 均不支持。
 - 处于早期半成品阶段，视觉点击精度、复杂弹窗处理和长任务稳定性仍在持续改进中。
